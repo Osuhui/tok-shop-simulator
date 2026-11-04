@@ -5,6 +5,7 @@
 
 ## 分析 Analysis
 - [TokShop 项目分析报告](analysis/TokShop_Analysis_Report.html) — 2026-07-20 — 现状评估 / 问题诊断 / 改进方案 / 实施路线图(基于 46 个源文件审查)
+- [TokShop 项目分析报告 v2](analysis/TokShop_Analysis_2026-11-03.md) — 2026-11-03 — 架构 / 数据一致性缺陷 / 平衡实测 / 测试与工程化 / 改进路线图(基于 110 个源文件 + 构建与单测实跑)
 
 ## 规格 Specs
 - [游戏设计文档 GDD](specs/TokShop_Simulator_GDD.html)
@@ -13,6 +14,7 @@
 
 ## 计划 Plans
 - [执行计划 Execution Plan](plans/Execution_Plan.md) — 架构优先的 Sprint 路线图(Sprint 0 架构骨架 + S1–S4 内容填充)
+- [修复与改进实施计划](plans/Repair_Plan_2026-11-03.md) — 2026-11-03 — 基于 v2 分析的 P0 经济缺陷修复、接口收口与工程化实施包(含 ADR / 验收 / 里程碑)
 
 ## 设计 Design
 - [全流程内容设计 Content Design](design/Content_Design.md) — 办证(L0 开店 / L1 运营)/ 税务 / 竞争 / 员工等系统细节与故事化落地
