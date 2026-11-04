@@ -1,4 +1,4 @@
-# TokShop Simulator 修复与改进实施计划
+﻿# TokShop Simulator 修复与改进实施计划
 
 - **版本**：v1.1（Phase 0–2 已实施）
 - **日期**：2026-11-03
@@ -25,8 +25,12 @@
 | P2-5/6/7 容错与迁移 | ✅ | `getRegionConfig` 回退 + `ErrorBoundary` + `SaveSystem.migrateState`（2.1.0） |
 | P2-8 死代码清理 | ✅ | 删除 `utils/random.ts`、`LoadingScreen.tsx`、`getNextChainEvent`、`react-router-dom` 依赖 |
 | P3-3 3D 懒加载 | ✅ | `GameScene` 改 `React.lazy`，首屏从 1.50 MB 降到约 0.36 MB |
-| P3-7 数值重标定 | ⏳ | 未做：需要真实玩家数据；当前模拟基线见报告附录 |
-| P3-1/2/4/5/6/8 | ⏳ | 未做：strict、lint 规则、dayProgress 拆分、移动端布局、面板拆分、数值单一事实源 |
+| P3-1 严格模式 | ✅ | `tsconfig.app.json` 开启 `strict`（实测零错误） |
+| P3-2 Lint 加固 | ✅ | oxlint 规则 103 → 145 条，告警清零；a11y 交互元素改 ClickableCard |
+| P3-4 渲染热点 | ✅ | `dayProgress` 拆到 `stores/timeStore.ts`，游戏循环不再每帧写主 store |
+| P3-5 移动端 | ✅ | 底栏横向滚动 + safe-area、顶栏 safe-area、主菜单可滚动、viewport-fit=cover |
+| P3-7 数值重标定 | 🟡 | 首轮标定：期限按模拟基准 ×2.4–3.6 收紧（150/180/240 天），待真人数据复核 |
+| P3-6 / P3-8 | ⏳ | 未做：DashboardPanel 拆分、数值单一事实源 |
 
 **验证结果**：`typecheck` 通过 · `lint` 0 error / 0 warning · `test` 25 文件 101 用例全绿 · `build` 成功（首屏 chunk 321 KB / gzip 105 KB）。
 
