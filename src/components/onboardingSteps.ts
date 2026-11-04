@@ -1,7 +1,7 @@
 // 新手引导 4 步 —— DashboardPanel 的进度清单与 OnboardingModal 的首次浮层共用同一份定义，
 // 避免两处各自硬编码导致文案/顺序失同步（code-review: Duplicated Code）。
 export interface OnboardingStepDef {
-  id: 'stock' | 'order' | 'ship' | 'upgrade';
+  id: 'stock' | 'list' | 'order' | 'ship' | 'upgrade';
   icon: string;
   title: string;
   desc: string;
