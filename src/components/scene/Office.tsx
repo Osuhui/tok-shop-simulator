@@ -1,4 +1,5 @@
 import React from 'react';
+import type { ThreeEvent } from '@react-three/fiber';
 import { useGameStore } from '../../stores/gameStore';
 
 /**
@@ -11,7 +12,7 @@ export const Office: React.FC = () => {
   const orders = useGameStore(s => s.orders);
   const pendingCount = orders.filter(o => o.status === 'pending').length;
 
-  const handleClick = (panelId: string) => (e: any) => {
+  const handleClick = (panelId: string) => (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
     setActivePanel(activePanel === panelId ? null : panelId);
   };
@@ -88,6 +89,8 @@ export const Office: React.FC = () => {
         {/* 包裹堆叠（动态数量） */}
         {pendingCount > 0 && Array.from({ length: Math.min(pendingCount, 5) }).map((_, i) => (
           <mesh
+            // 包裹是"按数量生成的同构物体"，索引即身份
+            // oxlint-disable-next-line react/no-array-index-key
             key={`parcel-${i}`}
             position={[0.3 * i - 0.6, 1.05 + i * 0.15, 0.2 * (i % 2)]}
             onClick={handleClick('logistics')}
@@ -105,6 +108,8 @@ export const Office: React.FC = () => {
       {/* ===== 货架 ===== */}
       <group position={[3, 0, 3]}>
         {[0, 1.2, 2.4].map((y, i) => (
+          // 货架层高固定，索引即身份
+          // oxlint-disable-next-line react/no-array-index-key
           <mesh key={`shelf-${i}`} position={[0, 0.5 + y, 0]} castShadow>
             <boxGeometry args={[2, 0.06, 0.8]} />
             <meshStandardMaterial color="#4a4a4a" metalness={0.8} roughness={0.3} />

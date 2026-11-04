@@ -3,7 +3,7 @@ import { Panel } from '../ui/Panel';
 import { Button } from '../ui/Button';
 import { useGameStore } from '../../stores/gameStore';
 import { CARRIERS } from '../../game/data/carriers';
-import { shippingMultiplier } from '../../game/systems/CarriersSystem';
+import { shippingMultiplier, peakActive } from '../../game/systems/CarriersSystem';
 import type { CarrierId } from '../../game/types';
 
 interface Props { onClose: () => void }
@@ -17,8 +17,9 @@ export const CarrierPanel: React.FC<Props> = ({ onClose }) => {
   const selectCarrier = useGameStore(s => s.selectCarrier);
   const [status, setStatus] = useState<{ ok: boolean; msg: string } | null>(null);
 
-  const baseMult = shippingMultiplier({ ...useGameStore.getState(), carrierId } as any, 5);
-  const peak = (day: number) => shippingMultiplier({ ...useGameStore.getState(), carrierId } as any, day) > baseMult;
+  // 当前承运商在当前天的实际运费倍率（含旺季系数）；只看 carrierId，无需构造整份 store
+  const currentMult = shippingMultiplier({ carrierId }, player.day);
+  const peak = (day: number) => peakActive(day);
 
   const handleSelect = (id: CarrierId) => {
     const before = carrierId;
@@ -40,7 +41,7 @@ export const CarrierPanel: React.FC<Props> = ({ onClose }) => {
             {peak(player.day) ? '🔥 旺季爆仓（运费 ×1.5）' : '平季'}
           </span>
         </div>
-        <p className="text-xs text-slate-500 mt-2">当前运费倍率：<span className="text-amber-400 font-bold">×{baseMult.toFixed(2)}</span>（旺季将在每 90 天的后 10 天触发）</p>
+        <p className="text-xs text-slate-500 mt-2">当前运费倍率：<span className="text-amber-400 font-bold">×{currentMult.toFixed(2)}</span>（旺季将在每 90 天的后 10 天触发，届时 ×1.5）</p>
       </div>
 
       <div className="space-y-3">

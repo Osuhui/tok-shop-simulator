@@ -1,5 +1,6 @@
-﻿import React, { useState } from 'react';
+import React, { useState } from 'react';
 import { useGameStore } from '../../stores/gameStore';
+import { useTimeStore } from '../../stores/timeStore';
 import { useUIStore } from '../../stores/uiStore';
 import { formatGold, formatDay } from '../../utils/format';
 import { ProgressBar } from '../ui/ProgressBar';
@@ -11,7 +12,7 @@ const speeds: GameSpeed[] = ['pause', '1x', '2x', '4x', '8x'];
 export const TopBar: React.FC = () => {
   const player = useGameStore(s => s.player);
   const gameSpeed = useGameStore(s => s.gameSpeed);
-  const dayProgress = useGameStore(s => s.dayProgress);
+  const dayProgress = useTimeStore(s => s.dayProgress);
   const setGameSpeed = useGameStore(s => s.setGameSpeed);
   const skipToNextDay = useGameStore(s => s.skipToNextDay);
   const gamePhase = useGameStore(s => s.gamePhase);
@@ -23,7 +24,7 @@ export const TopBar: React.FC = () => {
   const unreadCount = notifications.filter(n => !n.read).length;
 
   return (
-    <div className="fixed top-0 left-0 right-0 z-40 glass border-b border-slate-700/30">
+    <div className="fixed top-0 left-0 right-0 z-40 glass border-b border-slate-700/30 pt-[env(safe-area-inset-top)]">
       <div className="flex items-center justify-between px-3 md:px-4 py-1.5 gap-2">
         {/* 左侧：标题 */}
         <button onClick={() => setCollapsed(!collapsed)} className="flex items-center gap-2 shrink-0 cursor-pointer">

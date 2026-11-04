@@ -1,7 +1,7 @@
 // ============================================================
 // 商品数据库 — 恶搞风格命名
 // ============================================================
-import type { Product } from '../types';
+import type { Product, RegionId } from '../types';
 
 export const PRODUCTS: Product[] = [
   // === 电子产品 ===
@@ -307,8 +307,8 @@ export const PRODUCTS: Product[] = [
 ];
 
 /** 按区域获取可用商品 */
-export function getProductsByRegion(regionId: string): Product[] {
-  return PRODUCTS.filter(p => p.regionAvailability.includes(regionId as any));
+export function getProductsByRegion(regionId: RegionId): Product[] {
+  return PRODUCTS.filter(p => p.regionAvailability.includes(regionId));
 }
 
 /** 按分类获取商品 */

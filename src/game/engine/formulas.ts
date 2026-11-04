@@ -24,7 +24,7 @@ export function calculateAffiliateSuccessRate(
   const matchScore = calculateMatchScore(productTags, influencer.categoryTags);
   const riskPenalty = shopHealthScore < 3.0 ? 0.3 : 0;
 
-  let probability = baseWill * commissionBonus * matchScore * (1 - riskPenalty);
+  const probability = baseWill * commissionBonus * matchScore * (1 - riskPenalty);
 
   // 限制在 0.01 - 0.99 范围内
   return Math.max(0.01, Math.min(0.99, probability));

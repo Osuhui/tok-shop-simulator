@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Panel } from '../ui/Panel';
 import { Button } from '../ui/Button';
+import { ClickableCard } from '../ui/ClickableCard';
 import { useGameStore } from '../../stores/gameStore';
 import { isShopOpen, getMissingCerts } from '../../game/systems/OpeningSystem';
 import { CERT_DEFINITION_MAP } from '../../game/data/certificates';
@@ -82,9 +83,11 @@ export const ListingPanel: React.FC<Props> = ({ onClose }) => {
             <h4 className="text-sm text-slate-400 mb-2">选择要上架的商品（库存充足）</h4>
             <div className="grid grid-cols-2 gap-2">
               {inStockItems.map(item => (
-                <div
+                <ClickableCard
                   key={`${item.productId}-${item.warehouseType}`}
-                  onClick={() => { if (!item.isListed) { setSelectedItem(item.productId); setComplianceResult(null); } }}
+                  disabled={item.isListed}
+                  ariaLabel={`选择上架商品 ${item.productId}`}
+                  onClick={() => { setSelectedItem(item.productId); setComplianceResult(null); }}
                   className={`p-3 rounded-lg border transition-all ${
                     item.isListed
                       ? 'border-emerald-800 bg-emerald-900/20 cursor-default'
@@ -103,7 +106,7 @@ export const ListingPanel: React.FC<Props> = ({ onClose }) => {
                   {item.isListed && item.listedTitle && (
                     <p className="text-[11px] text-emerald-400/80 mt-0.5 truncate">“{item.listedTitle}”</p>
                   )}
-                </div>
+                </ClickableCard>
               ))}
             </div>
           </div>
@@ -149,8 +152,8 @@ export const ListingPanel: React.FC<Props> = ({ onClose }) => {
                      complianceResult.penaltyLevel === 'medium' ? '🟡 中度违规' : '🟠 轻微违规'}
                   </p>
                   <ul className="text-xs space-y-1">
-                    {complianceResult.violations.map((v, i) => (
-                      <li key={i} className="text-red-400">• {v}</li>
+                    {complianceResult.violations.map((v) => (
+                      <li key={v} className="text-red-400">• {v}</li>
                     ))}
                   </ul>
                   <p className="text-xs text-slate-400 mt-2">

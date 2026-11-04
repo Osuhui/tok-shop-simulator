@@ -18,11 +18,13 @@ export const Tooltip: React.FC<TooltipProps> = ({ content, children, side = 'top
   return (
     <span
       className="relative inline-flex"
+      // 不设 tabIndex：由内部可聚焦元素（按钮等）的 focus 事件冒泡触发；
+      // 同时提供原生 title 作为无脚本/读屏器的兜底提示。
+      title={typeof content === 'string' ? content : undefined}
       onMouseEnter={() => setShow(true)}
       onMouseLeave={() => setShow(false)}
       onFocus={() => setShow(true)}
       onBlur={() => setShow(false)}
-      tabIndex={0}
     >
       {children}
       {show && (

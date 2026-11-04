@@ -74,7 +74,7 @@ export function checkAudit(state: GameState, day: number): { state: GameState; t
 }
 
 /** UK 玩家未持 VAT 证件时，稽查概率 ×3（与 L1 VAT 解锁描述联动） */
-export function auditProbabilityMultiplier(state: GameState): number {
+export function auditProbabilityMultiplier(state: Pick<GameState, 'player' | 'tax'>): number {
   if (state.player.currentRegion !== 'UK') return 1;
   return state.tax.vatRegistered ? 1 : 3;
 }

@@ -13,8 +13,8 @@ export function selectCarrier(state: GameState, carrierId: CarrierId): { state: 
   return { state: { ...state, carrierId } };
 }
 
-/** 当前运费倍率（承运商倍率 × 旺季系数） */
-export function shippingMultiplier(state: GameState, day: number): number {
+/** 当前运费倍率（承运商倍率 × 旺季系数）；只需要 carrierId，便于 UI 预览 */
+export function shippingMultiplier(state: Pick<GameState, 'carrierId'>, day: number): number {
   const base = getCarrier(state.carrierId).costMultiplier;
   return isPeakSeason(day) ? base * 1.5 : base;
 }

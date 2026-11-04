@@ -33,15 +33,15 @@ export const SourcingSystem = {
     region: RegionId,
     currentDay: number,
     discount = 1,
-  ): { success: boolean; cost: number; inventoryItem: InventoryItem; error?: string } {
+  ): { success: boolean; cost: number; inventoryItem?: InventoryItem; error?: string } {
     const cost = calculatePurchaseCost(product, quantity, discount);
 
     if (cost > currentGold) {
-      return { success: false, cost: 0, inventoryItem: null as any, error: '资金不足' };
+      return { success: false, cost: 0, error: '资金不足' };
     }
 
     if (quantity <= 0) {
-      return { success: false, cost: 0, inventoryItem: null as any, error: '数量必须大于0' };
+      return { success: false, cost: 0, error: '数量必须大于0' };
     }
 
     const arrivalDay = currentDay + (product.sourcingLeadTime[region] || 3);

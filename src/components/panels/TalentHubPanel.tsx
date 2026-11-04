@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Panel } from '../ui/Panel';
 import { Button } from '../ui/Button';
+import { ClickableCard } from '../ui/ClickableCard';
 import { useGameStore } from '../../stores/gameStore';
 import { getInfluencersByRegion } from '../../game/data/influencers';
 import { AffiliateSystem } from '../../game/systems/AffiliateSystem';
@@ -45,9 +46,10 @@ export const TalentHubPanel: React.FC<Props> = ({ onClose }) => {
         <div className="space-y-2 max-h-80 overflow-y-auto">
           <h4 className="text-xs text-slate-500 uppercase tracking-wider mb-2">可用达人</h4>
           {influencers.map(inf => (
-            <div
+            <ClickableCard
               key={inf.id}
               onClick={() => setSelectedInfluencer(inf.id)}
+              ariaLabel={`选择达人 ${inf.name}`}
               className={`p-3 rounded-lg border cursor-pointer transition-all ${
                 selectedInfluencer === inf.id
                   ? 'border-purple-500 bg-purple-500/10'
@@ -70,7 +72,7 @@ export const TalentHubPanel: React.FC<Props> = ({ onClose }) => {
                   </span>
                 ))}
               </div>
-            </div>
+            </ClickableCard>
           ))}
         </div>
 
@@ -101,9 +103,10 @@ export const TalentHubPanel: React.FC<Props> = ({ onClose }) => {
                 <h4 className="text-sm text-slate-400 mb-2">选择推广商品</h4>
                 <div className="grid grid-cols-2 gap-2">
                   {inStockProducts.map(p => (
-                    <div
+                    <ClickableCard
                       key={p.id}
                       onClick={() => setSelectedProduct(p.id)}
+                      ariaLabel={`选择商品 ${p.name}`}
                       className={`p-2 rounded-lg border cursor-pointer text-sm ${
                         selectedProduct === p.id
                           ? 'border-purple-500 bg-purple-500/10'
@@ -112,7 +115,7 @@ export const TalentHubPanel: React.FC<Props> = ({ onClose }) => {
                     >
                       <p className="text-slate-200">{p.name}</p>
                       <p className="text-xs text-slate-500">售价 {formatGold(p.basePrice)}</p>
-                    </div>
+                    </ClickableCard>
                   ))}
                   {inStockProducts.length === 0 && (
                     <p className="text-xs text-slate-500 col-span-2">暂无库存商品</p>

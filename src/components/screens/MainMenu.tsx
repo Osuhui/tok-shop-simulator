@@ -181,7 +181,7 @@ export const MainMenu: React.FC = () => {
   const hasAutosave = saves.some(s => s.slot === 0);
   const hasManualSaves = saves.some(s => s.slot !== 0);
   return (
-    <div className="min-h-screen bg-hero-gradient flex items-center justify-center p-4">
+    <div className="min-h-screen h-screen overflow-y-auto bg-hero-gradient flex items-center justify-center p-4">
       <Particles />
       <div className="relative z-10 text-center max-w-md w-full">
         {/* Hero */}

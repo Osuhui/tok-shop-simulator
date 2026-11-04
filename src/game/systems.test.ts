@@ -37,7 +37,7 @@ describe('贷款现金流 LoanSystem', () => {
   });
 
   it('repayLoan 扣回款并移除记录', () => {
-    let s = createTestState({ player: { ...createTestState().player, shopLevel: 1 } });
+    const s = createTestState({ player: { ...createTestState().player, shopLevel: 1 } });
     const taken = takeLoan(s, 'payday', 1).state;
     const goldBefore = taken.player.gold;
     const loanId = taken.loans[0].id;

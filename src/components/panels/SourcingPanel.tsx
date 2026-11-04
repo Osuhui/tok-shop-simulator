@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Panel } from '../ui/Panel';
 import { Button } from '../ui/Button';
+import { ClickableCard } from '../ui/ClickableCard';
 import { useGameStore } from '../../stores/gameStore';
 import { getProductsByRegion, getProduct } from '../../game/data/products';
 import { formatGold } from '../../utils/format';
@@ -75,9 +76,10 @@ export const SourcingPanel: React.FC<Props> = ({ onClose }) => {
       {/* 商品列表 */}
       <div className="grid grid-cols-2 md:grid-cols-3 gap-2 mb-4 max-h-64 overflow-y-auto">
         {products.map(product => (
-          <div
+          <ClickableCard
             key={product.id}
             onClick={() => setSelectedProduct(product)}
+            ariaLabel={`选择商品 ${product.name}`}
             className={`p-3 rounded-lg border cursor-pointer transition-all ${
               selectedProduct?.id === product.id
                 ? 'border-purple-500 bg-purple-500/10'
@@ -90,7 +92,7 @@ export const SourcingPanel: React.FC<Props> = ({ onClose }) => {
             </p>
             <p className="text-xs text-amber-400 mt-1">采购价 {formatGold(product.cost)}</p>
             <p className="text-xs text-slate-500">建议售价 {formatGold(product.basePrice)}</p>
-          </div>
+          </ClickableCard>
         ))}
       </div>
 

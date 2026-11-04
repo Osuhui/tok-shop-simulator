@@ -1,4 +1,4 @@
-﻿// ============================================================
+// ============================================================
 // 平衡模拟脚本（非功能测试，用于量化试玩平衡）
 // 建模"稳健玩法"玩家策略：补货 -> 发货 -> 升级 -> 贷款 -> 报税
 // 不触发随机事件（聚焦核心循环数值），跑满目标天数输出指标。
@@ -150,7 +150,7 @@ function simulate(opts: { identityId?: any; difficultyId?: any; region?: any; us
   const TARGET_STOCK = isLowCapital ? 80 : 150;
   const REORDER_POINT = isLowCapital ? 30 : 60;
   const goal = state.goal!;
-  let levelAtNetWorth: { level: number; netWorth: number; day: number }[] = [];
+  const levelAtNetWorth: { level: number; netWorth: number; day: number }[] = [];
   let prevLevel = state.player.shopLevel;
   let outcome = 'timeout';
 
@@ -187,7 +187,7 @@ function simulate(opts: { identityId?: any; difficultyId?: any; region?: any; us
         if (cost <= state.player.gold * 0.7) {
           const res = SourcingSystem.purchase(product, buyQty, state.player.gold, 'self', state.player.currentRegion, state.player.day, purchaseDiscount(state));
           if (res.success) {
-            state = mergeInventory(state, res.inventoryItem);
+            state = mergeInventory(state, res.inventoryItem!);
             state = addCash(state, -res.cost, 'sourcing', { day: state.player.day, label: product.name });
           }
         }

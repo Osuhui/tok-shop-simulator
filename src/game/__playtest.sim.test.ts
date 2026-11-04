@@ -62,15 +62,16 @@ function playerAct(state: GameState, day: number): GameState {
       const res = SourcingSystem.purchase(prod, buyQty, s.player.gold, 'self', s.player.currentRegion, day, purchaseDiscount(s));
       if (res.success) {
         const newInv = [...s.inventory];
+        const purchaseItem = res.inventoryItem!; // success 即保证存在
         const idx = newInv.findIndex((i) => i.productId === prod.id && i.warehouseType === 'self');
         if (idx >= 0)
           newInv[idx] = {
             ...newInv[idx],
-            inboundQuantity: newInv[idx].inboundQuantity + res.inventoryItem.inboundQuantity,
+            inboundQuantity: newInv[idx].inboundQuantity + purchaseItem.inboundQuantity,
             // 保留最早到货日：与 gameStore.purchaseProduct 的修复保持一致
-            arrivalDay: Math.min(newInv[idx].arrivalDay ?? Infinity, res.inventoryItem.arrivalDay ?? Infinity),
+            arrivalDay: Math.min(newInv[idx].arrivalDay ?? Infinity, purchaseItem.arrivalDay ?? Infinity),
           };
-        else newInv.push(res.inventoryItem);
+        else newInv.push(purchaseItem);
         s = addCash({ ...s, inventory: newInv }, -res.cost, 'sourcing', { day, label: prod.name });
       }
     }

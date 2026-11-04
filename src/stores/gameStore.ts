@@ -1,7 +1,8 @@
-﻿// ============================================================
+// ============================================================
 // 核心游戏 Zustand Store
 // ============================================================
 import { create } from 'zustand';
+import { useTimeStore } from './timeStore';
 import type {
   GameState,
   MetricHistory,
@@ -64,7 +65,6 @@ import type { GameEvent } from '../game/types';
 interface GameStore extends GameState {
   // 时间
   gameLoop: GameLoop;
-  dayProgress: number;
 
   // Actions
   initNewGame: (opts?: NewGameOptions) => void;
@@ -276,7 +276,6 @@ function pickGameState(store: GameState): GameState {
 export const useGameStore = create<GameStore>((set, get) => ({
   ...generateInitialState(),
   gameLoop: new GameLoop('1x'),
-  dayProgress: 0,
 
   // === 初始化 ===
   initNewGame: (opts) => {
@@ -300,7 +299,6 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set({
       ...state,
       gameLoop: new GameLoop('1x'),
-      dayProgress: 0,
       activePanel: 'dashboard',
       activeScene: 'office',
     });
@@ -312,8 +310,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (store.gamePhase !== 'playing') return;
 
     const newDays = store.gameLoop.tick(deltaMs);
-    const dayProgress = store.gameLoop.getDayProgress();
-    set({ dayProgress });
+    useTimeStore.getState().setDayProgress(store.gameLoop.getDayProgress());
 
     if (newDays <= 0) return;
 
@@ -336,7 +333,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     advanceOneDay(get, set);
     // 重置循环计时，避免上一帧累计的 elapsed 在下一帧立刻再推一天
     get().gameLoop.setSpeed(get().gameSpeed);
-    set({ dayProgress: 0 });
+    useTimeStore.getState().setDayProgress(0);
   },
 
   // === 采购 ===
@@ -361,7 +358,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const existingIdx = store.inventory.findIndex(
       i => i.productId === productId && i.warehouseType === warehouseType
     );
-    let inventory = [...store.inventory];
+    const item = result.inventoryItem!; // success 即保证存在
+    const inventory = [...store.inventory];
     if (existingIdx >= 0) {
       inventory[existingIdx] = {
         ...inventory[existingIdx],
@@ -369,11 +367,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
         // 保留最早到货日：重复采购不得把已有在途批次一并推迟（否则天天买=永远不到货）
         arrivalDay: Math.min(
           inventory[existingIdx].arrivalDay ?? Infinity,
-          result.inventoryItem.arrivalDay ?? Infinity,
+          item.arrivalDay ?? Infinity,
         ),
       };
     } else {
-      inventory.push(result.inventoryItem);
+      inventory.push(item);
     }
 
     // 扣款（记账：采购成本在购买当日入账）
@@ -382,7 +380,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       label: `${product.name}×${quantity}`,
     });
     set({ player: next.player, inventory: next.inventory, cashLedger: next.cashLedger });
-    get().addNotification('采购成功', `已采购 ${quantity} 件 ${product.name}，预计 Day ${result.inventoryItem.arrivalDay} 到货`, 'success');
+    get().addNotification('采购成功', `已采购 ${quantity} 件 ${product.name}，预计 Day ${item.arrivalDay} 到货`, 'success');
     return { success: true };
   },
 
@@ -638,9 +636,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set({
       ...data.state,
       gameLoop: new GameLoop(data.state.gameSpeed),
-      dayProgress: 0,
       gamePhase: 'playing',
     });
+    useTimeStore.getState().setDayProgress(0);
     return true;
   },
 

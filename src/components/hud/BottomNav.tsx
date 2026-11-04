@@ -53,15 +53,17 @@ export const BottomNav: React.FC = () => {
   const complianceHighlight = missingCertsCount > 0;
 
   return (
-    <div className="fixed bottom-0 left-0 right-0 z-40 bg-slate-900/90 backdrop-blur-md border-t border-slate-700/50">
-      <div className="flex items-center justify-around px-1 py-1.5">
+    <div className="fixed bottom-0 left-0 right-0 z-40 bg-slate-900/90 backdrop-blur-md border-t border-slate-700/50 pb-[env(safe-area-inset-bottom)]">
+      <div className="flex items-center gap-0.5 px-1 py-1.5 overflow-x-auto overflow-y-hidden">
         {navItems.map(item => {
           const badge = badges[item.id];
           return (
             <button
               key={item.id}
+              aria-label={item.label}
+              aria-current={activePanel === item.panel ? 'page' : undefined}
               onClick={() => { audioManager.playSfx('click'); setActivePanel(activePanel === item.panel ? null : item.panel); }}
-              className={`flex flex-col items-center gap-0.5 px-1.5 py-1.5 rounded-lg transition-all cursor-pointer ${
+              className={`shrink-0 flex flex-col items-center gap-0.5 px-1.5 py-1.5 rounded-lg transition-all cursor-pointer ${
                 activePanel === item.panel
                   ? 'bg-purple-600/20 text-purple-400'
                   : complianceHighlight && item.id === 'compliance'

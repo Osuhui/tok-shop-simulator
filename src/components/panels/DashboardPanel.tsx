@@ -12,17 +12,20 @@ import { getLevelUpRequirement } from '../../game/engine/formulas';
 import { isShopOpen, getMissingCerts, getOpeningProgress } from '../../game/systems/OpeningSystem';
 import { CERT_DEFINITION_MAP } from '../../game/data/certificates';
 import { Tooltip } from '../ui/Tooltip';
+import { ClickableCard } from '../ui/ClickableCard';
 import { KPI_GLOSSARY, DICTIONARY } from '../../game/data/glossary';
 import { useCashToday } from '../../hooks/useCashToday';
 
 interface Props { onClose: () => void }
 
 const OnboardStep: React.FC<{ done: boolean; title: string; hint: string; panel?: string; onNavigate?: (panel: string) => void }> = ({ done, title, hint, panel, onNavigate }) => (
-  <div
+  <ClickableCard
+    disabled={done}
+    ariaLabel={title}
+    onClick={() => panel && onNavigate?.(panel)}
     className={`flex items-center gap-3 p-2.5 rounded-xl transition-all ${
       done ? 'bg-emerald-500/5' : 'bg-slate-800/40 border-l-2 border-purple-500 cursor-pointer hover:bg-slate-800/70'
     }`}
-    onClick={() => !done && panel && onNavigate?.(panel)}
   >
     <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs shrink-0 ${
       done ? 'bg-emerald-500 text-white shadow-glow-emerald' : 'bg-slate-700 text-slate-400'
@@ -34,7 +37,7 @@ const OnboardStep: React.FC<{ done: boolean; title: string; hint: string; panel?
       {!done && <p className="text-[11px] text-slate-500">{hint}</p>}
     </div>
     {!done && panel && <span className="text-[11px] text-purple-400 shrink-0 font-medium">去完成 →</span>}
-  </div>
+  </ClickableCard>
 );
 
 export const DashboardPanel: React.FC<Props> = ({ onClose }) => {

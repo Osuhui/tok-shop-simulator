@@ -26,6 +26,7 @@ import { AchievementPanel } from '../panels/AchievementPanel';
 import { DataPanel } from '../panels/DataPanel';
 import { SaveLoadPanel } from '../panels/SaveLoadPanel';
 import { Modal } from '../ui/Modal';
+import { ClickableCard } from '../ui/ClickableCard';
 import { OnboardingModal } from './OnboardingModal';
 import { AnimatePresence } from 'framer-motion';
 import { EventDialog } from '../panels/EventDialog';
@@ -119,12 +120,13 @@ export const GameScreen: React.FC = () => {
             <p className="text-slate-500 text-sm text-center py-8">暂无通知</p>
           ) : (
             notifications.map(n => (
-              <div
+              <ClickableCard
                 key={n.id}
+                ariaLabel={`通知：${n.title}`}
+                onClick={() => markNotificationRead(n.id)}
                 className={`p-3 rounded-lg cursor-pointer transition-colors ${
                   n.read ? 'bg-slate-800/50' : 'bg-slate-800 border border-slate-700'
                 }`}
-                onClick={() => markNotificationRead(n.id)}
               >
                 <div className="flex items-start gap-2">
                   <span className="text-sm">
@@ -141,7 +143,7 @@ export const GameScreen: React.FC = () => {
                   </div>
                   {!n.read && <span className="w-2 h-2 bg-purple-500 rounded-full flex-shrink-0 mt-1.5" />}
                 </div>
-              </div>
+              </ClickableCard>
             ))
           )}
         </div>
@@ -237,6 +239,7 @@ const ToggleRow: React.FC<{ label: string; desc: string; value: boolean; onChang
     </div>
     <button
       onClick={() => onChange(!value)}
+      aria-label={`${label}${value ? '：开' : '：关'}`}
       className={`relative w-11 h-6 rounded-full transition-colors cursor-pointer shrink-0 ${
         value ? 'bg-purple-600' : 'bg-slate-700'
       }`}

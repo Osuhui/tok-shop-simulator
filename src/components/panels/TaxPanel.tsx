@@ -27,7 +27,7 @@ export const TaxPanel: React.FC<Props> = ({ onClose }) => {
   const nextFilingDay = tax.lastFilingDay > 0 ? tax.lastFilingDay + rule.filingCycleDays : rule.filingCycleDays;
   const riskPct = Math.min(tax.auditRisk, 1);
   const highRisk = riskPct >= 0.5;
-  const mult = auditProbabilityMultiplier({ ...useGameStore.getState(), player, tax } as any);
+  const mult = auditProbabilityMultiplier({ player, tax });
 
   const handleFile = () => {
     const r = fileTax();
