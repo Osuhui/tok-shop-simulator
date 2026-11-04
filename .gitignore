@@ -6,6 +6,7 @@ npm-debug.log*
 # Simulation run artifacts (regenerated, expire with balance params)
 sim_*.txt
 sim_*.log
+tests/artifacts/
 
 # Headless playtest tooling (local driver scripts + screenshots)
 .playtest/
