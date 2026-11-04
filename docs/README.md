@@ -6,6 +6,7 @@
 ## 分析 Analysis
 - [TokShop 项目分析报告](analysis/TokShop_Analysis_Report.html) — 2026-07-20 — 现状评估 / 问题诊断 / 改进方案 / 实施路线图(基于 46 个源文件审查)
 - [TokShop 项目分析报告 v2](analysis/TokShop_Analysis_2026-11-03.md) — 2026-11-03 — 架构 / 数据一致性缺陷 / 平衡实测 / 测试与工程化 / 改进路线图(基于 110 个源文件 + 构建与单测实跑)
+- [难度标定报告（首轮）](analysis/Balance_Calibration_2026-11-04.md) — 2026-11-04 — 三策略 × 三难度的无头标定矩阵、结构性调整与已知缺口
 
 ## 规格 Specs
 - [游戏设计文档 GDD](specs/TokShop_Simulator_GDD.html)

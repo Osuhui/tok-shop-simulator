@@ -178,7 +178,9 @@ export const FinanceSystem = {
 
     for (let i = 0; i < traffic; i++) {
       const invItem = availableProducts[Math.floor(Math.random() * availableProducts.length)];
-      const qty = 1 + Math.floor(Math.random() * 3);
+      // 自然流量 = 零售散单：每单只买 1 件（高等级店铺偶尔 +1）。
+      // 想上规模必须靠达人带货/投流——这是"策略梯度"的来源（P3-7 标定）。
+      const qty = 1 + (state.player.shopLevel >= 5 && Math.random() < 0.2 ? 1 : 0);
 
       // 限制不超过可售余量（防止超卖）
       const actualQty = Math.min(qty, availableQty(state, invItem.productId, invItem.warehouseType));

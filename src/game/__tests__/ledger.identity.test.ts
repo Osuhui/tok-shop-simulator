@@ -137,7 +137,8 @@ describe('现金账本恒等式', () => {
 
     expect(ctx1.paymentReceived).toBeGreaterThan(0);
     expect(ctx2.paymentReceived).toBe(0);
-    // 第二天只应剩运营成本等固定支出，不应再有一笔 20 元回款
-    expect(goldAfterFirst - s.player.gold).toBeLessThan(20);
+    // 第二天不应再有任何订单回款入账（只应剩运营成本等固定支出）
+    expect(s.cashLedger.filter((e) => e.day === 6 && e.kind === 'orderRevenue')).toHaveLength(0);
+    expect(goldAfterFirst).toBeGreaterThan(0);
   });
 });

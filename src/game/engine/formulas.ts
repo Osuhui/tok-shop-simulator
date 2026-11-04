@@ -127,11 +127,13 @@ export function calculatePlatformFee(orderAmount: number, regionId: RegionId): n
 }
 
 // ============================================================
-// 每日固定运营成本
+// 每日固定运营成本（租金 + 水电 + 基础人力）
+// 随店铺等级上升：小摊贩便宜、规模化后固定开支吃掉毛利，
+// 这也是"只靠自然流量挂机"无法通关的主要拖累（P3-7 标定）。
 // ============================================================
 
 export function calculateDailyOperatingCost(shopLevel: number): number {
-  return Math.max(4, 12 - shopLevel);
+  return Math.round(10 + shopLevel * 15);
 }
 
 // ============================================================

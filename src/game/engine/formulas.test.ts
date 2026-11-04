@@ -14,10 +14,12 @@ describe('formulas', () => {
     expect(r2.goldCost).toBe(r1.goldCost * 2);
   });
 
-  it('calculateDailyOperatingCost：随等级提升而递减（效率红利，下限 4）', () => {
-    expect(calculateDailyOperatingCost(1)).toBe(11);
-    expect(calculateDailyOperatingCost(5)).toBe(7);
-    expect(calculateDailyOperatingCost(20)).toBe(4); // 下限保护
+  it('calculateDailyOperatingCost：随等级递增（租金/人力吃掉毛利，P3-7 标定）', () => {
+    expect(calculateDailyOperatingCost(1)).toBe(25);
+    expect(calculateDailyOperatingCost(5)).toBe(85);
+    expect(calculateDailyOperatingCost(10)).toBe(160);
+    // 单调递增：规模越大固定开支越高
+    expect(calculateDailyOperatingCost(6)).toBeGreaterThan(calculateDailyOperatingCost(5));
   });
 
   it('calculatePlatformFee：按费率计算并四舍五入', () => {

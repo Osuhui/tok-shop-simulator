@@ -27,7 +27,7 @@ export const GOALS: Record<DifficultyId, GameGoal> = {
   hard: {
     day: 240,
     shopLevel: 10,
-    netWorth: 75000,
-    label: '跨境巨头：第 240 天前做到 Lv.10、净资产 $75,000',
+    netWorth: 90000,
+    label: '跨境巨头：第 240 天前做到 Lv.10、净资产 $90,000',
   },
 };

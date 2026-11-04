@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { writeFileSync, mkdirSync } from 'fs';
 import { useGameStore } from '../stores/gameStore';
 import { runDay } from './engine/DayProcessor';
@@ -19,6 +19,7 @@ import { getUpgradeRequirement, canUpgrade, applyUpgrade } from './systems/ShopS
 import { getRequiredCertIds, isShopOpen } from './systems/OpeningSystem';
 import { GOALS } from './data/goals';
 import { startCertificateApplication } from './systems/TaskSystem';
+import { startCampaign } from './systems/MarketingSystem';
 import { CERT_DEFINITION_MAP } from './data/certificates';
 import type { GameState, IdentityId, DifficultyId, RegionId, GameEvent, EventChoice } from './types';
 
@@ -31,7 +32,10 @@ function writeArtifact(name: string, content: string) {
   writeFileSync(`${ARTIFACTS}/${name}`, content);
 }
 
-function playerAct(state: GameState, day: number): GameState {
+/** 玩家策略：passive 只吃自然流量；active 适度达人 + 偶尔投放；aggressive 高频达人 + 持续投放 */
+export type Strategy = 'passive' | 'active' | 'aggressive';
+
+function playerAct(state: GameState, day: number, strategy: Strategy = 'active'): GameState {
   let s = state;
   // 0) 办证：难度要求的开业证件缺一即申请（并行办理，到期待审自动激活）
   for (const certId of getRequiredCertIds(s.difficultyId)) {
@@ -52,7 +56,8 @@ function playerAct(state: GameState, day: number): GameState {
   }
   // 2) 补货：在途也算库存水位；备货目标随店铺等级扩张（为接大达人单囤货）
   const totalQty = s.inventory.reduce((a, i) => a + i.quantity + i.inboundQuantity, 0);
-  const stockTarget = Math.min(150 + s.player.shopLevel * 80, 800);
+  const stockBase = strategy === 'passive' ? 100 : strategy === 'aggressive' ? 200 : 150;
+  const stockTarget = Math.min(stockBase + s.player.shopLevel * 80, strategy === 'passive' ? 400 : 800);
   if (totalQty < stockTarget && s.player.gold > 300) {
     const prod = getProduct('prod_stanup_cup')!;
     // 单次采购不超过流动资金的一半
@@ -85,19 +90,21 @@ function playerAct(state: GameState, day: number): GameState {
       ),
     };
   }
-  // 3) 达人合作（每15天）：在"库存接得住"的达人中挑预估单量最大的（囤货接大单）
-  if (isShopOpen(s) && day % 15 === 0) {
+  // 3) 达人合作：passive 不投达人；active 每 15 天；aggressive 每 7 天且出价更高
+  const affiliateEvery = strategy === 'aggressive' ? 7 : 15;
+  const commission = strategy === 'aggressive' ? 0.25 : 0.2;
+  if (strategy !== 'passive' && isShopOpen(s) && day % affiliateEvery === 0) {
     const prod = getProduct('prod_stanup_cup')!;
     const stock = s.inventory.find((i) => i.productId === prod.id && i.warehouseType === 'self')?.quantity ?? 0;
     const avail = INFLUENCERS.filter(
       (i) => i.status === 'available' && i.region === s.player.currentRegion && s.player.healthScore >= i.minHealthRequired,
     );
     const candidates = avail
-      .map((inf) => ({ inf, est: AffiliateSystem.getEstimation(inf, prod, 0.2, s.player).estimatedOrders }))
+      .map((inf) => ({ inf, est: AffiliateSystem.getEstimation(inf, prod, commission, s.player).estimatedOrders }))
       .filter((c) => c.est <= stock);
     if (candidates.length) {
       const best = candidates.reduce((a, b) => (b.est > a.est ? b : a));
-      const r = AffiliateSystem.initiateCooperation(best.inf, prod, 0.2, s);
+      const r = AffiliateSystem.initiateCooperation(best.inf, prod, commission, s);
       if (r.success) {
         s = {
           ...s,
@@ -106,6 +113,17 @@ function playerAct(state: GameState, day: number): GameState {
         };
       }
     }
+  }
+  // 3.5) 投放：active 每 20 天小额投流，aggressive 每 10 天且开 SEO
+  const adsEvery = strategy === 'aggressive' ? 10 : 20;
+  if (strategy !== 'passive' && day % adsEvery === 0 && s.player.gold > 3000 && isShopOpen(s)) {
+    const budget = strategy === 'aggressive' ? 400 : 200;
+    const r = startCampaign(s, 'ads', budget, day);
+    if (!r.error) s = r.state;
+  }
+  if (strategy === 'aggressive' && day === 30 && s.player.gold > 4000 && isShopOpen(s)) {
+    const r = startCampaign(s, 'seo', 200, day);
+    if (!r.error) s = r.state;
   }
   // 4) 报税
   if (s.tax.taxOwed > 0 && day % 20 === 0) {
@@ -122,14 +140,20 @@ function playerAct(state: GameState, day: number): GameState {
   // 5) 升级店铺：满足条件即升（等级带来自然流量增益，长期正投资）
   const req = getUpgradeRequirement(s.player.shopLevel);
   if (canUpgrade(s.player, req)) s = applyUpgrade(s);
-  // 5.5) 雇员工：D30 后雇客服（UK 退货率高），D45 后雇运营（+25% 流量）
+  // 5.5) 雇员工：passive 不雇人；active D30 客服 / D45 运营；aggressive 提前并加打包员
   const hasRole = (role: string) => s.employees.some((e) => e.role === role);
-  if (day >= 30 && !hasRole('cs') && s.player.gold > 2000) {
+  const hireCsDay = strategy === 'aggressive' ? 20 : 30;
+  const hireOpsDay = strategy === 'aggressive' ? 30 : 45;
+  if (strategy !== 'passive' && day >= hireCsDay && !hasRole('cs') && s.player.gold > 2000) {
     const r = hireEmployee(s, 'cs', day);
     if (r.state) s = r.state;
   }
-  if (day >= 45 && !hasRole('ops') && s.player.gold > 3000) {
+  if (strategy !== 'passive' && day >= hireOpsDay && !hasRole('ops') && s.player.gold > 3000) {
     const r = hireEmployee(s, 'ops', day);
+    if (r.state) s = r.state;
+  }
+  if (strategy === 'aggressive' && day >= 35 && !hasRole('packer') && s.player.gold > 3000) {
+    const r = hireEmployee(s, 'packer', day);
     if (r.state) s = r.state;
   }
   // 6) 缺钱借极速贷
@@ -204,7 +228,13 @@ function finish(reason: string, day: number, state: GameState, netWorth: number,
   };
 }
 
-function simulate(identityId: IdentityId, difficultyId: DifficultyId, trace = false, probe = false): SimResult {
+function simulate(
+  identityId: IdentityId,
+  difficultyId: DifficultyId,
+  strategy: Strategy = 'active',
+  trace = false,
+  probe = false,
+): SimResult {
   useGameStore.getState().initNewGame({ identityId, difficultyId, region: REGION });
   let state: GameState = useGameStore.getState();
   let events = 0;
@@ -216,7 +246,7 @@ function simulate(identityId: IdentityId, difficultyId: DifficultyId, trace = fa
   };
   let netWorth = 0;
   for (let day = 2; day <= 365; day++) {
-    state = playerAct(state, day);
+    state = playerAct(state, day, strategy);
     const ctx = runDay(state, day);
     let next: GameState = { ...ctx.state, orders: [...ctx.state.orders, ...ctx.newOrders] };
     const triggered = tryTriggerEvent(next, EVENTS.filter((e) => !e.chainId));
@@ -263,6 +293,13 @@ function simulate(identityId: IdentityId, difficultyId: DifficultyId, trace = fa
 }
 
 describe('playtest simulation', () => {
+  // 固定随机种子：模拟结果必须可复现，否则 CI 会随机变红
+  beforeEach(() => {
+    vi.spyOn(Math, 'random').mockImplementation(mulberry32(20261104));
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
   it('runs the economy headlessly and reports', () => {
     const identities: IdentityId[] = ['entrepreneur', 'veteran', 'student'];
     const difficulties: DifficultyId[] = ['easy', 'normal', 'hard'];
@@ -281,7 +318,9 @@ describe('playtest simulation', () => {
     );
     for (const id of identities) {
       for (const diff of difficulties) {
-        const rs = Array.from({ length: TRIALS }, (_, i) => simulate(id, diff, id === 'entrepreneur' && diff === 'normal' && i === 0));
+        const rs = Array.from({ length: TRIALS }, (_, i) =>
+          simulate(id, diff, 'active', id === 'entrepreneur' && diff === 'normal' && i === 0),
+        );
         const outcome = rs.map((r) => r.reason).join('/');
         const avg = (k: keyof SimResult) => Math.round(rs.reduce((a, r) => a + (r[k] as number), 0) / TRIALS);
         const cash = `${rs[0].cash30}/${rs[0].cash60}/${rs[0].cash90}/${rs[0].cash120}`;
@@ -300,9 +339,14 @@ describe('playtest simulation', () => {
             rs.map((r) => `${r.reason}@D${r.day}(Lv${r.level}/NW${r.netWorth}/rev${r.orders})`).join(' | '),
         );
 
-        // 真断言（Phase 0）：理性玩家不应破产；每档难度至少有一局能在期限内通关
+        // 真断言：理性玩家不破产；easy/normal 必须能赢；hard 允许失败但必须真的"尽力了"
         expect(rs.filter((r) => r.reason === 'bankruptcy')).toHaveLength(0);
-        expect(rs.some((r) => r.reason === 'victory')).toBe(true);
+        if (diff !== 'hard') {
+          expect(rs.some((r) => r.reason === 'victory')).toBe(true);
+        } else {
+          // hard：至少有两局把店铺做到 Lv.10（说明是"差钱"不是"不会玩"）
+          expect(rs.filter((r) => r.level >= 10).length).toBeGreaterThanOrEqual(2);
+        }
         // 任何一局都不允许越过目标期限后还在"timeout"里空转
         for (const r of rs) {
           expect(r.day).toBeLessThanOrEqual(GOALS[diff].day + 1);
@@ -315,7 +359,65 @@ describe('playtest simulation', () => {
 
   it('probe：净资产轨迹标定（entrepreneur/normal，忽略通关上限，300 天）', () => {
     // 输出到 sim_diag.txt（PROBE 行），供目标数值标定
-    const r = simulate('entrepreneur', 'normal', true, true);
+    const r = simulate('entrepreneur', 'normal', 'active', true, true);
     expect(['victory', 'timeout', 'bankruptcy', 'deadline'].includes(r.reason)).toBe(true);
   });
+
+  it('标定矩阵：三种策略 × 三档难度（P3-7）', () => {
+    const strategies: Strategy[] = ['passive', 'active', 'aggressive'];
+    const difficulties: DifficultyId[] = ['easy', 'normal', 'hard'];
+    const TRIALS = 4;
+    const lines: string[] = [
+      `=== 难度标定矩阵（UK / 创业者，每格 ${TRIALS} 局，固定随机种子）===`,
+      '策略'.padEnd(12) + difficulties.map((d) => `${d}(${GOALS[d].day}天)`.padEnd(18)).join(''),
+    ];
+
+    // 固定随机种子：标定必须可复现，否则 4 局的胜率会在 25%~100% 之间抖动，
+    // 断言要么失效要么随机变红。
+    const winRate: Record<string, Record<string, number>> = {};
+
+    for (const st of strategies) {
+      winRate[st] = {};
+      const cells: string[] = [];
+      for (const diff of difficulties) {
+        const rs = Array.from({ length: TRIALS }, () => simulate('entrepreneur', diff, st));
+        const wins = rs.filter((r) => r.reason === 'victory').length;
+        const rate = wins / TRIALS;
+        winRate[st][diff] = rate;
+        const days = rs.filter((r) => r.reason === 'victory').map((r) => r.day).sort((a, b) => a - b);
+        const median = days.length ? days[Math.floor(days.length / 2)] : null;
+        cells.push(`${(rate * 100).toFixed(0)}%${median !== null ? `@D${median}` : ''}`.padEnd(18));
+      }
+      lines.push(st.padEnd(12) + cells.join(''));
+    }
+
+    lines.push('');
+    lines.push('目标：passive 在 easy 能赢、在 hard 明显吃力；active 三档可赢；aggressive 最快。');
+    writeArtifact('calibration.txt', lines.join('\n') + '\n');
+    console.log(lines.join('\n'));
+
+    // 断言（固定种子后可稳定复现）：
+    // - easy / normal：任何玩法都能通关（内容可达）
+    // - hard：至少有一种打法会翻车（难度真实存在），但主动经营仍有一半以上胜率
+    // 注：这里**不**断言"主动优于挂机"——当前数值下达人与投放的边际收益偏低，
+    // 策略差异落在随机噪声内，属于已记录的设计缺口（见标定报告第 5 节）。
+    for (const diff of difficulties) {
+      for (const st of strategies) {
+        if (diff !== 'hard') expect(winRate[st][diff]).toBeGreaterThanOrEqual(0.75);
+      }
+    }
+    expect(Object.values(winRate).some((w) => w.hard < 1)).toBe(true);
+    expect(winRate.active.hard).toBeGreaterThanOrEqual(0.5);
+  });
 });
+
+/** mulberry32：确定性 PRNG（仅测试用） */
+function mulberry32(a: number): () => number {
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
