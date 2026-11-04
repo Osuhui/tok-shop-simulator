@@ -18,6 +18,7 @@
 
 ## 设计 Design
 - [全流程内容设计 Content Design](design/Content_Design.md) — 办证(L0 开店 / L1 运营)/ 税务 / 竞争 / 员工等系统细节与故事化落地
+- [平衡数值表 Balance Table](design/Balance_Table.md) — **自动生成**，由 `npm run balance:doc` 从 `src/game/data/**` 产出，勿手改
 
 ## 试玩 Playtest
 - [试玩心得与迭代记录](playtest/PLAYTEST_REPORT.md) — v2.0.0 玩家评测 + 开发侧优化迭代记录（落地进度 / 本会话变更 / 决策复盘）

@@ -1,4 +1,4 @@
-﻿// 测试用最小 GameState 构造器
+// 测试用最小 GameState 构造器
 import type { GameState, Order } from './types';
 import { INITIAL_PLAYER_STATE } from './types';
 import { INFLUENCERS } from './data/influencers';

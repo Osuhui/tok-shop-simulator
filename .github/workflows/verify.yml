@@ -19,3 +19,6 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+      # 平衡数值表必须与源码同步（改了 goals/difficulties/regions 却忘了重新生成会在这里红）
+      - run: npm run balance:doc
+      - run: git diff --exit-code docs/design/Balance_Table.md

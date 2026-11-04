@@ -15,20 +15,23 @@ export function getRequiredCertIds(difficultyId?: DifficultyId): CertId[] {
   return diff.blockOpening ? [...ALL_L0] : [...diff.requiredBeforeOpening];
 }
 
+/** 只需证件与难度即可派生开业状态，便于 UI 传入最小切片 */
+type CertState = Pick<GameState, 'certificates' | 'difficultyId'>;
+
 /** 店铺是否已开业：所需证件全部 active */
-export function isShopOpen(state: GameState): boolean {
+export function isShopOpen(state: CertState): boolean {
   const required = getRequiredCertIds(state.difficultyId);
   return required.every((id) => state.certificates.some((c) => c.id === id && c.status === 'active'));
 }
 
 /** 尚未办齐的开业证件（供 UI 列出） */
-export function getMissingCerts(state: GameState): CertId[] {
+export function getMissingCerts(state: CertState): CertId[] {
   const required = getRequiredCertIds(state.difficultyId);
   return required.filter((id) => !state.certificates.some((c) => c.id === id && c.status === 'active'));
 }
 
 /** 开业进度 X/Y（供进度条） */
-export function getOpeningProgress(state: GameState): { done: number; total: number } {
+export function getOpeningProgress(state: CertState): { done: number; total: number } {
   const required = getRequiredCertIds(state.difficultyId);
   const done = required.filter((id) =>
     state.certificates.some((c) => c.id === id && c.status === 'active'),

@@ -1,4 +1,4 @@
-﻿# TokShop Simulator 修复与改进实施计划
+# TokShop Simulator 修复与改进实施计划
 
 - **版本**：v1.1（Phase 0–2 已实施）
 - **日期**：2026-11-03
@@ -30,7 +30,8 @@
 | P3-4 渲染热点 | ✅ | `dayProgress` 拆到 `stores/timeStore.ts`，游戏循环不再每帧写主 store |
 | P3-5 移动端 | ✅ | 底栏横向滚动 + safe-area、顶栏 safe-area、主菜单可滚动、viewport-fit=cover |
 | P3-7 数值重标定 | 🟡 | 首轮标定：期限按模拟基准 ×2.4–3.6 收紧（150/180/240 天），待真人数据复核 |
-| P3-6 / P3-8 | ⏳ | 未做：DashboardPanel 拆分、数值单一事实源 |
+| P3-6 面板拆分 | ✅ | DashboardPanel 264 → 126 行，拆出 dashboard/{widgets,GoalCard,OpeningCard,InfoCards} |
+| P3-8 数值单一事实源 | ✅ | `data/balanceExport.ts` + `scripts/gen-balance-doc.mjs` 生成 `docs/design/Balance_Table.md`，CI 校验漂移 |
 
 **验证结果**：`typecheck` 通过 · `lint` 0 error / 0 warning · `test` 25 文件 101 用例全绿 · `build` 成功（首屏 chunk 321 KB / gzip 105 KB）。
 

@@ -1,4 +1,4 @@
-﻿import React from 'react';
+import React from 'react';
 import { Panel } from '../ui/Panel';
 import { useGameStore } from '../../stores/gameStore';
 import { formatGold, formatNumber } from '../../utils/format';
