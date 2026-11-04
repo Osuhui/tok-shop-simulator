@@ -3,6 +3,10 @@
 // ============================================================
 import type { GameState, Order, Review } from '../types';
 import { getProduct } from '../data/products';
+import { getTaxRule } from '../data/taxRules';
+import { getRegionConfig } from '../data/regions';
+import { round2 } from '../engine/cash';
+import { availableQty } from './InventorySystem';
 import type { DayProcessor } from '../engine/DayProcessor';
 
 let reviewSeq = 0;
@@ -53,20 +57,17 @@ export function reputationProcessorFn(state: GameState, day: number): GameState 
 
   if (newReviews.length === 0 && reputationDelta === 0) return state;
 
-  // 复购：每条好评有概率带来一张新订单（基于现有库存）
+  // 复购：每条好评有概率带来一张新订单（仅从可售库存里产生，避免超卖）
   let orders = state.orders;
   const positiveCount = newReviews.filter((r) => r.sentiment === 'positive').length;
   for (let i = 0; i < positiveCount; i++) {
     if (pseudoRandom(day + i + reorderSeq) < 0.3) {
-      const inv = state.inventory.find((it) => it.quantity > 0);
+      const inv = state.inventory.find(
+        (it) => (it.isListed ?? false) && availableQty(state, it.productId, it.warehouseType) > 0,
+      );
       if (inv) {
         reorderSeq++;
-        orders = [
-          ...orders,
-          {
-            ...minimalOrder(inv.productId, Math.min(2, inv.quantity), day, reorderSeq),
-          },
-        ];
+        orders = [...orders, minimalOrder(inv.productId, Math.min(2, inv.quantity), day, reorderSeq, state)];
       }
     }
   }
@@ -82,10 +83,11 @@ export function reputationProcessorFn(state: GameState, day: number): GameState 
   };
 }
 
-function minimalOrder(productId: string, qty: number, day: number, seq: number): Order {
+function minimalOrder(productId: string, qty: number, day: number, seq: number, state: GameState): Order {
   const product = getProduct(productId);
   const price = product ? product.basePrice : 10;
-  const total = Math.round(price * qty * 100) / 100;
+  const total = round2(price * qty);
+  const region = getRegionConfig(state.player.currentRegion);
   return {
     orderId: `RO-${day}-${seq}`,
     productId,
@@ -93,15 +95,16 @@ function minimalOrder(productId: string, qty: number, day: number, seq: number):
     quantity: qty,
     unitPrice: price,
     totalAmount: total,
+    taxAmount: round2(total * getTaxRule(region.id).rate),
     shippingCost: 0,
-    platformFeeRate: 0.05,
+    platformFeeRate: region.platformFeeRate,
     status: 'pending',
-    shippingType: 'self',
-    region: 'SEA',
+    shippingType: region.requiresOverseasWarehouse ? 'overseas' : 'self',
+    region: state.player.currentRegion,
     createdAt: day,
     deadline: day + 2,
     isCOD: false,
-    expectedPaymentDay: day + 5,
+    expectedPaymentDay: day + region.paymentCycle + region.logisticsSpeed,
   };
 }
 

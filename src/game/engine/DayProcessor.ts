@@ -2,6 +2,11 @@
 // 每日处理器注册表：把 advanceOneDay 的"上帝函数"拆为可插拔纯函数
 // 新增业务系统（税务 / 办证 / 竞争 / 员工 ...）只需 push 一个 DayProcessor，
 // 完全不动核心推进逻辑，便于扩展与维护。
+//
+// 记账约定（见 engine/cash.ts）：
+// - 任何金币变动都通过 addCash 落账，processor 不再直接改 player.gold；
+// - playerUpdateProcessor 必须放在注册表末尾：它负责把 player.day 推进到
+//   当天，并从当日流水聚合出 todayRevenue / todayExpenses。
 // ============================================================
 import type { GameState, Order } from '../types';
 import type { DailyFinanceReport } from '../systems/FinanceSystem';
@@ -17,6 +22,7 @@ import { marketingProcessor } from '../systems/MarketingSystem';
 import { loanProcessor } from '../systems/LoanSystem';
 import { sourcingProcessor } from '../systems/SourcingTrendSystem';
 import { achievementProcessor } from '../systems/AchievementSystem';
+import { addCash, ledgerForDay, summarizeLedger, operatingRevenue, round2 } from './cash';
 
 /** 单日推进过程中累积 / 传递的状态 */
 export interface DayContext {
@@ -30,6 +36,8 @@ export interface DayContext {
   todayRevenue: number;
   todayExpenses: number;
   todayOrdersCount: number;
+  /** 税务稽查风险达阈值（由 taxProcessor 置位，advanceOneDay 据此拉起 TAX_CHAIN） */
+  auditTriggered: boolean;
 }
 
 /** 每日处理器：接收并传播 DayContext 的纯函数 */
@@ -58,12 +66,28 @@ const overdueProcessor: DayProcessor = (ctx) => {
   const orders = ctx.state.orders.map((o) =>
     o.status === 'pending' && ctx.day > o.deadline ? { ...o, status: 'cancelled' as const } : o,
   );
-  return { ...ctx, state: { ...ctx.state, orders }, overduePenalty: totalPenalty, overdueCount: overdueOrders.length };
+  let state: GameState = { ...ctx.state, orders };
+  // 新手宽容期：前 3 单完成前免逾期罚款（第一课不"被系统惩罚"）
+  const newbieGrace = ctx.state.player.totalOrdersCompleted < 3;
+  if (overdueOrders.length > 0 && !newbieGrace && totalPenalty > 0) {
+    state = addCash(state, -totalPenalty, 'fine', { day: ctx.day, label: '逾期罚款' });
+  }
+  return {
+    ...ctx,
+    state,
+    overduePenalty: newbieGrace ? 0 : totalPenalty,
+    overdueCount: overdueOrders.length,
+  };
 };
 
 const financeProcessor: DayProcessor = (ctx) => {
-  const { report, paymentReceived } = FinanceSystem.dailySettle(ctx.state, ctx.state.orders, ctx.state.inventory, ctx.day);
-  return { ...ctx, report, paymentReceived };
+  const { state, report, paymentReceived } = FinanceSystem.dailySettle(
+    ctx.state,
+    ctx.state.orders,
+    ctx.state.inventory,
+    ctx.day,
+  );
+  return { ...ctx, state, report, paymentReceived };
 };
 
 const organicProcessor: DayProcessor = (ctx) => ({
@@ -74,18 +98,6 @@ const organicProcessor: DayProcessor = (ctx) => ({
     ctx.day,
   ),
 });
-
-const inventoryDeductionProcessor: DayProcessor = (ctx) => {
-  let inventory = [...ctx.state.inventory];
-  for (const orgOrder of ctx.newOrders) {
-    inventory = inventory.map((item) =>
-      item.productId === orgOrder.productId
-        ? { ...item, quantity: Math.max(0, item.quantity - orgOrder.quantity) }
-        : item,
-    );
-  }
-  return { ...ctx, state: { ...ctx.state, inventory } };
-};
 
 const influencerCooldownProcessor: DayProcessor = (ctx) => ({
   ...ctx,
@@ -105,34 +117,7 @@ const influencerCooldownProcessor: DayProcessor = (ctx) => ({
   },
 });
 
-const playerUpdateProcessor: DayProcessor = (ctx) => {
-  const p = ctx.state.player;
-  const operatingCost = ctx.report?.expenses.operatingCost ?? 0;
-  const storageFees = ctx.report?.expenses.storageFees ?? 0;
-  const platformFees = ctx.report?.expenses.platformFees ?? 0;
-  const influencerCommissions = ctx.report?.expenses.influencerCommissions ?? 0;
-  const player = {
-    ...p,
-    day: ctx.day,
-    gold: Math.round(
-      (p.gold + ctx.paymentReceived - platformFees - influencerCommissions - operatingCost - storageFees - ctx.overduePenalty) * 100,
-    ) / 100,
-    healthScore: clamp(p.healthScore - ctx.overdueCount * 0.2, 0, 5),
-    totalRevenue: p.totalRevenue + (ctx.report?.revenue.orderPayments ?? 0),
-    totalFines: p.totalFines + ctx.overduePenalty,
-    reputation: clamp(p.reputation + (ctx.overdueCount > 0 ? -5 : 1), 0, 100),
-    totalOrdersCompleted: ctx.state.orders.filter((o) => o.paid).length,
-  };
-  const todayExpenses = ctx.report ? Object.values(ctx.report.expenses).reduce((a, b) => a + b, 0) : 0;
-  return {
-    ...ctx,
-    state: { ...ctx.state, player },
-    todayRevenue: ctx.report?.revenue.orderPayments ?? 0,
-    todayExpenses,
-    todayOrdersCount: ctx.newOrders.length,
-  };
-};
-
+/** 结算标记：已完成回款的订单打 paid（财务 processor 之前已经回款过账） */
 const settleOrdersProcessor: DayProcessor = (ctx) => ({
   ...ctx,
   state: {
@@ -145,6 +130,28 @@ const settleOrdersProcessor: DayProcessor = (ctx) => ({
   },
 });
 
+/** 收尾：推进天数、更新健康/声誉/累计指标，并从当日流水聚合"今日"数字 */
+const playerUpdateProcessor: DayProcessor = (ctx) => {
+  const p = ctx.state.player;
+  const summary = summarizeLedger(ledgerForDay(ctx.state, ctx.day));
+  const player = {
+    ...p,
+    day: ctx.day,
+    healthScore: clamp(p.healthScore - ctx.overdueCount * 0.2, 0, 5),
+    totalRevenue: round2(p.totalRevenue + summary.orderPayments),
+    totalFines: round2(p.totalFines + (summary.expenses.fine ?? 0)),
+    reputation: clamp(p.reputation + (ctx.overdueCount > 0 ? -5 : 1), 0, 100),
+    totalOrdersCompleted: ctx.state.orders.filter((o) => o.paid).length,
+  };
+  return {
+    ...ctx,
+    state: { ...ctx.state, player },
+    todayRevenue: operatingRevenue(summary),
+    todayExpenses: summary.totalExpenses,
+    todayOrdersCount: ctx.newOrders.length,
+  };
+};
+
 /** 注册表：后续内容 Sprint 只需 push 新的 processor 即可扩展每日逻辑 */
 export const DAY_PROCESSORS: DayProcessor[] = [
   arrivalsProcessor,
@@ -153,9 +160,7 @@ export const DAY_PROCESSORS: DayProcessor[] = [
   financeProcessor,
   settleOrdersProcessor,
   organicProcessor,
-  inventoryDeductionProcessor,
   influencerCooldownProcessor,
-  playerUpdateProcessor,
   competitionProcessor,
   taxProcessor,
   reputationProcessor,
@@ -165,6 +170,7 @@ export const DAY_PROCESSORS: DayProcessor[] = [
   loanProcessor,
   advanceCertificatesProcessor,
   achievementProcessor,
+  playerUpdateProcessor,
 ];
 
 /** 运行一整天，返回推进后的 DayContext（state 已含当日全部变更，newOrders 尚未并入 orders） */
@@ -180,6 +186,7 @@ export function runDay(state: GameState, day: number): DayContext {
     todayRevenue: 0,
     todayExpenses: 0,
     todayOrdersCount: 0,
+    auditTriggered: false,
   };
   return DAY_PROCESSORS.reduce((c, p) => p(c, day), ctx);
 }

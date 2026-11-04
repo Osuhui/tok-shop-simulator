@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+﻿import React, { useState } from 'react';
 import { useGameStore } from '../../stores/gameStore';
 import { useUIStore } from '../../stores/uiStore';
 import { formatGold, formatDay } from '../../utils/format';
@@ -90,7 +90,7 @@ export const TopBar: React.FC = () => {
           </button>
 
           {/* 设置 */}
-          <button onClick={toggleSettings} className="text-slate-400 hover:text-white cursor-pointer transition-colors px-1 hidden sm:block">⚙️</button>
+          <button onClick={toggleSettings} className="text-slate-400 hover:text-white cursor-pointer transition-colors px-1">⚙️</button>
         </div>
       </div>
     </div>

@@ -1,4 +1,4 @@
-// ============================================================
+﻿// ============================================================
 // TokShop Simulator — 核心类型定义
 // ============================================================
 
@@ -45,11 +45,8 @@ export type GameCommand =
   | { type: 'healthScore'; value: number; target?: string; description?: string }
   | { type: 'reputation'; value: number; target?: string; description?: string }
   | { type: 'inventory'; target: string; value: number; description?: string }
-  | { type: 'startStoryChain'; chainId: string; description?: string }
   | { type: 'grantCertificate'; certId: string; description?: string }
   | { type: 'applyCertificate'; certId: CertId; description?: string } // 剧情链"一键申请办证"：store 层经 applyCertificate 施加（扣费+进入办理中+防重）
-  | { type: 'unlockTask'; taskId: string; description?: string }
-  | { type: 'influencerRelation'; id: string; delta: number; description?: string }
   | { type: 'sendMessage'; from: string; title: string; body: string; description?: string };
 
 /** 游戏速度 */
@@ -151,6 +148,47 @@ export interface Order {
   expectedPaymentDay: number;
   /** 是否已结算（回款+成本计入 P&L 后标记，避免每日重复计入） */
   paid?: boolean;
+  /** 该订单代收的流转税（顾客支付，商家代缴，不计入营收） */
+  taxAmount?: number;
+}
+
+// ============================================================
+// 现金账本（所有金币变动的唯一记录，见 engine/cash.ts）
+// ============================================================
+
+export type CashKind =
+  // 经营收入
+  | 'orderRevenue'
+  | 'otherRevenue'
+  // 经营支出
+  | 'refund'
+  | 'platformFee'
+  | 'influencerCommission'
+  | 'shipping'
+  | 'storage'
+  | 'operating'
+  | 'sourcing'
+  | 'salary'
+  | 'marketing'
+  | 'fine'
+  | 'certificate'
+  | 'upgrade'
+  | 'eventExpense'
+  | 'otherExpense'
+  // 融资
+  | 'loanIn'
+  | 'loanRepay'
+  | 'loanPenalty'
+  // 税务（代收代缴）
+  | 'taxCollected'
+  | 'taxPaid';
+
+export interface CashEntry {
+  day: number;
+  kind: CashKind;
+  /** 正数进账、负数出账 */
+  amount: number;
+  label?: string;
 }
 
 // ============================================================
@@ -462,6 +500,8 @@ export interface GameState {
   notifications: Notification[];
   gameSpeed: GameSpeed;
   gamePhase: GamePhase;
+  /** 结束原因（破产 / 超过目标期限）；仅 gamePhase 为 gameOver 时有意义 */
+  endReason?: 'bankrupt' | 'deadline';
   activePanel: string | null;
   activeScene: string;
   todayRevenue: number;
@@ -477,7 +517,6 @@ export interface GameState {
   loans: Loan[];                            // 贷款
   reviews: Review[];                        // 评价 / 复购
   carrierId: CarrierId;                     // 当前物流承运商
-  legalSubscribed: boolean;                 // 法务月费订阅
   onboardingRewardClaimed?: boolean;          // 新手引导完成奖励（$500）是否已发放（可选，缺省视为未发）
   season: number;                           // 当前季节索引（由天数推导）
   hotCategories: ProductCategory[];         // 当季热门品类（趋势 / 季节驱动）
@@ -489,6 +528,8 @@ export interface GameState {
   netWorthHistory?: number[];             // 近 7 日净资产快照（用于看板"预计剩余天数"推算）
   achievements: AchievementProgress[];    // 成就解锁进度（纯观测，每日由 achievementProcessor 评估）
   metricsHistory?: MetricHistory;        // 经营指标历史（净资产/营收/支出/订单，按日滚动，供数据看板可视化）
+  cashLedger: CashEntry[];               // 近几日的现金流水（报表与对账的唯一来源）
+  cashTotal: number;                     // 历史累计现金变动（与流水并行，用于全周期对账）
 }
 
 // ============================================================

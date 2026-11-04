@@ -4,6 +4,10 @@
 import type { Influencer, Product, Order, GameState, PlayerState } from '../types';
 import { calculateAffiliateSuccessRate, calculateAffiliateOrderVolume } from '../engine/formulas';
 import { getRegionConfig } from '../data/regions';
+import { getTaxRule } from '../data/taxRules';
+import { IDENTITIES } from '../data/identities';
+import { round2 } from '../engine/cash';
+import { availableQty } from './InventorySystem';
 
 export interface AffiliateResult {
   success: boolean;
@@ -25,6 +29,7 @@ export const AffiliateSystem = {
       commissionOffered,
       product.tags,
       state.player.healthScore,
+      IDENTITIES[state.identityId ?? 'entrepreneur']?.influencerWillingnessBonus ?? 0,
     );
 
     const roll = Math.random();
@@ -44,8 +49,19 @@ export const AffiliateSystem = {
     const region = getRegionConfig(state.player.currentRegion);
     const rawVolume = calculateAffiliateOrderVolume(influencer, commissionOffered, region);
     // 履约上限：大达人不会向无法履约的小店倾倒订单（店铺等级 = 履约/信任能力）
-    const orderVolume = Math.min(rawVolume, state.player.shopLevel * 100);
+    // 同时受"可售库存"约束，避免超卖（ADR-1）
+    const sellable = availableQty(state, product.id);
+    const orderVolume = Math.max(0, Math.min(rawVolume, state.player.shopLevel * 100, sellable));
+    if (orderVolume <= 0) {
+      return {
+        success: false,
+        probability,
+        ordersGenerated: [],
+        message: `${influencer.name} 愿意合作，但你的可售库存不足（需先采购并上架）——本次未成单。`,
+      };
+    }
     const unitPrice = product.basePrice * (0.9 + Math.random() * 0.2); // 实际售价有浮动
+    const taxRate = getTaxRule(region.id).rate;
 
     const orders: Order[] = [];
     const batchSize = Math.min(orderVolume, 200); // 分批生成，每批最多200
@@ -53,15 +69,16 @@ export const AffiliateSystem = {
 
     for (let b = 0; b < batches; b++) {
       const qty = Math.min(batchSize, orderVolume - b * batchSize);
-      const totalAmount = Math.round(unitPrice * qty * 100) / 100;
+      const totalAmount = round2(unitPrice * qty);
 
       const order: Order = {
         orderId: `ORD-${state.player.day}-${b}`,
         productId: product.id,
         productName: product.name,
         quantity: qty,
-        unitPrice: Math.round(unitPrice * 100) / 100,
+        unitPrice: round2(unitPrice),
         totalAmount,
+        taxAmount: round2(totalAmount * taxRate),
         shippingCost: 0, // 发货时计算
         platformFeeRate: region.platformFeeRate,
         status: 'pending',

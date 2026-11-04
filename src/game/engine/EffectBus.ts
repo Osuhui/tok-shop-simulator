@@ -3,15 +3,16 @@
 // 所有系统/事件/剧情链施加效果都经此一处,保证"加一个剧情能真影响状态"
 // ============================================================
 import type { GameState, GameCommand, CertId } from '../types';
+import { addCash } from './cash';
 
 /** 应用单条指令,返回新状态(纯函数,不修改入参) */
 export function applyCommand(state: GameState, cmd: GameCommand): GameState {
   switch (cmd.type) {
     case 'gold':
-      return {
-        ...state,
-        player: { ...state.player, gold: Math.round((state.player.gold + cmd.value) * 100) / 100 },
-      };
+      // 剧情奖励/惩罚同样落账：正数记其他收入，负数记事件支出
+      return cmd.value >= 0
+        ? addCash(state, cmd.value, 'otherRevenue', { label: cmd.description })
+        : addCash(state, cmd.value, 'eventExpense', { label: cmd.description });
 
     case 'healthScore':
       return {
@@ -62,13 +63,18 @@ export function applyCommand(state: GameState, cmd: GameCommand): GameState {
       return { ...state, notifications: [notification, ...state.notifications].slice(0, 50) };
     }
 
-    // 以下由 StoryEngine / TaskSystem 在后续 Sprint 接入,本 Sprint 先占位
-    case 'startStoryChain':
-    case 'unlockTask':
-    case 'influencerRelation':
-    default:
+    case 'applyCertificate':
+      // 由 store 层施加（需要扣办理费 + 进入办理中 + 防重复），纯函数分发器不处理
       return state;
+
+    // 未知指令：编译期穷尽检查（新增 GameCommand 分支必须在此实现）
+    default:
+      return assertNever(cmd);
   }
+}
+
+function assertNever(value: never): never {
+  throw new Error(`未实现的 GameCommand：${JSON.stringify(value)}`);
 }
 
 /** 顺序应用多条指令 */

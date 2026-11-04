@@ -1,9 +1,14 @@
 // ============================================================
 // 营销系统：投流广告 / SEO / 社媒 / 平台大促（大促走事件链）
-// 广告与社媒在活动期内额外带来订单；SEO/法务为月度订阅
+// 广告与社媒在活动期内额外带来订单；SEO 为月度订阅（持续流量加成）。
+// 记账：投放与续费都经 addCash 记入营销支出。
 // ============================================================
 import type { GameState, MarketingCampaign, CampaignType, Order } from '../types';
 import { getProduct } from '../data/products';
+import { getTaxRule } from '../data/taxRules';
+import { getRegionConfig } from '../data/regions';
+import { addCash, round2 } from '../engine/cash';
+import { availableQty } from './InventorySystem';
 import type { DayProcessor } from '../engine/DayProcessor';
 
 export const DURATION: Record<CampaignType, number> = {
@@ -42,20 +47,28 @@ export function startCampaign(
     monthly: type === 'seo',
   };
   return {
-    state: {
-      ...state,
-      campaigns: [...state.campaigns, campaign],
-      player: { ...state.player, gold: state.player.gold - spend },
-    },
+    state: addCash(
+      { ...state, campaigns: [...state.campaigns, campaign] },
+      -spend,
+      'marketing',
+      { day, label: type },
+    ),
   };
 }
 
 function makeCampaignOrder(state: GameState, day: number): Order | null {
-  const inv = state.inventory.find((it) => it.quantity > 0);
+  // 营销订单同样只能卖"可售余量"，避免超卖（ADR-1）
+  const inv = state.inventory.find(
+    (it) => (it.isListed ?? false) && availableQty(state, it.productId, it.warehouseType) > 0,
+  );
   if (!inv) return null;
   const product = getProduct(inv.productId);
   const price = product ? product.basePrice : 10;
-  const qty = 1 + (day % 2);
+  const sellable = availableQty(state, inv.productId, inv.warehouseType);
+  const qty = Math.min(1 + (day % 2), sellable);
+  if (qty <= 0) return null;
+  const region = getRegionConfig(state.player.currentRegion);
+  const totalAmount = round2(price * qty);
   mktOrderSeq++;
   return {
     orderId: `MK-${day}-${mktOrderSeq}`,
@@ -63,16 +76,17 @@ function makeCampaignOrder(state: GameState, day: number): Order | null {
     productName: product?.name ?? inv.productId,
     quantity: qty,
     unitPrice: price,
-    totalAmount: Math.round(price * qty * 100) / 100,
+    totalAmount,
+    taxAmount: round2(totalAmount * getTaxRule(region.id).rate),
     shippingCost: 0,
-    platformFeeRate: 0.05,
+    platformFeeRate: region.platformFeeRate,
     status: 'pending',
     shippingType: inv.warehouseType,
     region: state.player.currentRegion,
     createdAt: day,
     deadline: day + 2,
     isCOD: false,
-    expectedPaymentDay: day + 5,
+    expectedPaymentDay: day + region.paymentCycle + region.logisticsSpeed,
   };
 }
 
@@ -92,37 +106,23 @@ export const marketingProcessor: DayProcessor = (ctx) => {
     }
   }
 
-  // 月度订阅扣费（SEO / 法务）
-  let gold = state.player.gold;
-  let legalSubscribed = state.legalSubscribed;
-  let campaigns = state.campaigns;
+  // 月度订阅扣费（仅 SEO 这类 monthly 活动）
   if (ctx.day % 30 === 0) {
     for (const cmp of state.campaigns) {
-      if (cmp.monthly) {
-        gold -= cmp.spend;
-        if (cmp.type === 'seo') {
-          // SEO 持续带来流量（在 generateOrganicOrders 中按 campaigns 读取）
-        }
-      }
+      if (!cmp.monthly) continue;
+      state = addCash(state, -cmp.spend, 'marketing', { day: ctx.day, label: `续费：${cmp.type}` });
     }
-    legalSubscribed = state.campaigns.some((c) => c.type === 'seo');
   }
 
   // 过期活动清理
-  campaigns = state.campaigns.filter((c) => c.monthly || ctx.day - c.startedDay < c.durationDays);
+  const campaigns = state.campaigns.filter((c) => c.monthly || ctx.day - c.startedDay < c.durationDays);
 
-  if (orders === state.orders && gold === state.player.gold && campaigns === state.campaigns) {
-    return ctx;
+  if (orders === state.orders && campaigns === state.campaigns) {
+    return { ...ctx, state };
   }
 
   return {
     ...ctx,
-    state: {
-      ...state,
-      orders,
-      campaigns,
-      legalSubscribed,
-      player: { ...state.player, gold: Math.round(gold * 100) / 100 },
-    },
+    state: { ...state, orders, campaigns },
   };
 };

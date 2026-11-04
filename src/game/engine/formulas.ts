@@ -10,14 +10,16 @@ import { getRegionConfig } from '../data/regions';
 
 /**
  * P_success = BaseWill × (1 + (V_player - V_expected) / 20) × MatchScore × (1 - F_risk)
+ * @param willingnessBonus 身份加成（如"大学生"更容易被达人接受），直接加到基础意愿上
  */
 export function calculateAffiliateSuccessRate(
   influencer: Influencer,
   commissionOffered: number, // 玩家出价佣金比例 (0.0-1.0)
   productTags: string[],
   shopHealthScore: number,
+  willingnessBonus = 0,
 ): number {
-  const baseWill = influencer.baseWillingness;
+  const baseWill = influencer.baseWillingness + willingnessBonus;
   const commissionBonus = 1 + (commissionOffered - influencer.baseCommission) / 0.20;
   const matchScore = calculateMatchScore(productTags, influencer.categoryTags);
   const riskPenalty = shopHealthScore < 3.0 ? 0.3 : 0;
@@ -72,8 +74,9 @@ function getRegionPriceMatch(region: RegionId): number {
 // 采购成本
 // ============================================================
 
-export function calculatePurchaseCost(product: Product, quantity: number): number {
-  let unitCost = product.cost;
+/** 采购成本（discount 为身份折扣，如"电商老手"0.9） */
+export function calculatePurchaseCost(product: Product, quantity: number, discount = 1): number {
+  let unitCost = product.cost * discount;
   if (quantity >= 500) unitCost *= 0.8;
   else if (quantity >= 100) unitCost *= 0.9;
   return Math.round(unitCost * quantity * 100) / 100;

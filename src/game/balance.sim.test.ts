@@ -1,4 +1,4 @@
-// ============================================================
+﻿// ============================================================
 // 平衡模拟脚本（非功能测试，用于量化试玩平衡）
 // 建模"稳健玩法"玩家策略：补货 -> 发货 -> 升级 -> 贷款 -> 报税
 // 不触发随机事件（聚焦核心循环数值），跑满目标天数输出指标。
@@ -20,8 +20,9 @@ import { createInitialTax } from './systems/TaxSystem';
 import { createInitialCompetitors } from './systems/CompetitionSystem';
 import { createInitialEmployees } from './systems/EmployeeSystem';
 import { runDay } from './engine/DayProcessor';
-import { SourcingSystem } from './systems/SourcingSystem';
-import { LogisticsSystem } from './systems/LogisticsSystem';
+import { SourcingSystem, purchaseDiscount } from './systems/SourcingSystem';
+import { ship } from './systems/Fulfillment';
+import { addCash } from './engine/cash';
 import { AffiliateSystem } from './systems/AffiliateSystem';
 import { repayLoan } from './systems/LoanSystem';
 import { fileTax } from './systems/TaxSystem';
@@ -94,13 +95,14 @@ function buildInitialState(opts: { identityId?: any; difficultyId?: any; region?
     loans,
     reviews: [],
     carrierId: 'rabbit',
-    legalSubscribed: false,
     season: 0,
     hotCategories: seasonForDay(0).hotCategories,
     identityId, difficultyId, mainCategory: undefined,
     goal, activeChainId: IDENTITIES[identityId].storyChainId,
     achievements: createInitialAchievements(),
     metricsHistory: createInitialMetricsHistory(),
+    cashLedger: identity.loan ? [{ day: 0, kind: 'loanIn' as const, amount: identity.loan.amount }] : [],
+    cashTotal: identity.loan ? identity.loan.amount : 0,
   } as GameState;
 }
 
@@ -165,18 +167,11 @@ function simulate(opts: { identityId?: any; difficultyId?: any; region?: any; us
       }
     }
 
-    // 1. 发货：所有 pending 订单
+    // 1. 发货：所有 pending 订单（走唯一履约入口，扣库存 + 扣运费 + 记账）
     for (const o of state.orders) {
       if (o.status === 'pending') {
-        const r = LogisticsSystem.shipOrder(o, state.inventory, state.player.day);
-        if (r.result.success) {
-          state = {
-            ...state,
-            inventory: r.updatedInventory,
-            orders: state.orders.map(x => x.orderId === o.orderId ? { ...x, status: 'shipped' as const, shippingCost: r.result.shippingCost } : x),
-            player: { ...state.player, gold: Math.round((state.player.gold - r.result.shippingCost) * 100) / 100 },
-          };
-        }
+        const r = ship(state, o.orderId, state.player.day);
+        if (r.success) state = r.state;
       }
     }
 
@@ -190,10 +185,10 @@ function simulate(opts: { identityId?: any; difficultyId?: any; region?: any; us
         const buyQty = TARGET_STOCK - (qty + inbound);
         const cost = calculatePurchaseCost(product, buyQty);
         if (cost <= state.player.gold * 0.7) {
-          const res = SourcingSystem.purchase(product, buyQty, state.player.gold, 'self', state.player.currentRegion, state.player.day);
+          const res = SourcingSystem.purchase(product, buyQty, state.player.gold, 'self', state.player.currentRegion, state.player.day, purchaseDiscount(state));
           if (res.success) {
             state = mergeInventory(state, res.inventoryItem);
-            state = { ...state, player: { ...state.player, gold: Math.round((state.player.gold - res.cost) * 100) / 100 } };
+            state = addCash(state, -res.cost, 'sourcing', { day: state.player.day, label: product.name });
           }
         }
       }
@@ -231,13 +226,10 @@ function simulate(opts: { identityId?: any; difficultyId?: any; region?: any; us
             state = { ...state, orders: [...state.orders, ...res.ordersGenerated] };
           }
           state = { ...state, influencers: state.influencers.map(i => i.id === chosen!.id ? { ...i, status: 'coolingDown' as const, cooldownRemaining: 14 } : i) };
-          // 立即发货新订单
+          // 立即发货新订单（同一履约入口）
           for (const o of res.ordersGenerated) {
-            const r = LogisticsSystem.shipOrder(o, state.inventory, state.player.day);
-            if (r.result.success) {
-              state = { ...state, inventory: r.updatedInventory, player: { ...state.player, gold: Math.round((state.player.gold - r.result.shippingCost) * 100) / 100 } };
-              state = { ...state, orders: state.orders.map(x => x.orderId === o.orderId ? { ...x, status: 'shipped' as const, shippingCost: r.result.shippingCost } : x) };
-            }
+            const r = ship(state, o.orderId, state.player.day);
+            if (r.success) state = r.state;
           }
         }
       }
@@ -282,6 +274,7 @@ function simulate(opts: { identityId?: any; difficultyId?: any; region?: any; us
 
     // 破产 / 通关
     if (state.player.gold <= -500) { outcome = 'bankrupt'; break; }
+    if (state.goal && state.player.day > state.goal.day) { outcome = 'deadline'; break; }
     if (state.goal && state.player.shopLevel >= state.goal.shopLevel) {
       if (netWorth(state) >= state.goal.netWorth) { outcome = 'victory'; break; }
     }
@@ -304,14 +297,22 @@ function simulate(opts: { identityId?: any; difficultyId?: any; region?: any; us
 describe('平衡模拟 · 稳健玩法', () => {
   it('量化当前平衡（标准/UK/创业者，自然流量 + 适度达人）', () => {
     const runs = 3;
-    for (let i = 0; i < runs; i++) {
-      const r = simulate({ identityId: 'entrepreneur', difficultyId: 'normal', region: 'UK', useAffiliates: true, maxDays: 365 });
+    const results = Array.from({ length: runs }, () =>
+      simulate({ identityId: 'entrepreneur', difficultyId: 'normal', region: 'UK', useAffiliates: true, maxDays: 365 }),
+    );
+    results.forEach((r, i) => {
       console.log(`\n=== 模拟 #${i + 1} (normal/UK/entrepreneur) ===`);
       console.log(`结果: ${r.outcome} | Day ${r.day} | Lv.${r.level}/${r.goalLevel} | 净资产 $${r.netWorth} / 目标 $${r.goalNetWorth} | 累计订单 ${r.totalOrders} | 累计营收 $${r.totalRevenue}`);
       console.log('升级时净资产轨迹:', r.levelAtNetWorth.map(l => `Lv${l.level}:$${l.netWorth}(D${l.day})`).join('  '));
+    });
+
+    // 真断言：稳健策略在期限内应能通关，且不会以破产收场
+    for (const r of results) {
+      expect(r.outcome).toBe('victory');
+      expect(r.day).toBeGreaterThan(10);
+      expect(r.day).toBeLessThanOrEqual(365);
+      expect(r.netWorth).toBeGreaterThanOrEqual(r.goalNetWorth);
     }
-    // 软断言：模拟不应崩溃
-    expect(true).toBe(true);
   });
 
   it('rich start：验证长期单位经济是否为正（排除早期现金不足干扰）', () => {
@@ -319,13 +320,14 @@ describe('平衡模拟 · 稳健玩法', () => {
     console.log(`\n=== Rich Start (初始资金×6) ===`);
     console.log(`结果: ${r.outcome} | Day ${r.day} | Lv.${r.level}/${r.goalLevel} | 净资产 $${r.netWorth} / 目标 $${r.goalNetWorth} | 订单 ${r.totalOrders} | 营收 $${r.totalRevenue}`);
     console.log('升级轨迹:', r.levelAtNetWorth.map((l) => `Lv${l.level}:$${l.netWorth}(D${l.day})`).join('  '));
-    expect(true).toBe(true);
+    expect(r.outcome).toBe('victory');
   });
+
   it('对比：纯自然流量（不放达人）是否更慢', () => {
     const r = simulate({ identityId: 'entrepreneur', difficultyId: 'normal', region: 'UK', useAffiliates: false, maxDays: 365 });
     console.log(`\n=== 纯自然流量 (不放达人) ===`);
     console.log(`结果: ${r.outcome} | Day ${r.day} | Lv.${r.level} | 净资产 $${r.netWorth} / 目标 $${r.goalNetWorth} | 累计订单 ${r.totalOrders}`);
-    expect(true).toBe(true);
+    expect(r.outcome).toBe('victory');
   });
 
   it('老兵身份通关验证（标准/UK，达人策略）', () => {
@@ -333,7 +335,7 @@ describe('平衡模拟 · 稳健玩法', () => {
     console.log(`\n=== 老兵 (normal/UK/veteran) ===`);
     console.log(`结果: ${r.outcome} | Day ${r.day} | Lv.${r.level}/${r.goalLevel} | 净资产 $${r.netWorth} / 目标 $${r.goalNetWorth} | 累计订单 ${r.totalOrders} | 累计营收 $${r.totalRevenue}`);
     console.log('升级轨迹:', r.levelAtNetWorth.map((l) => `Lv${l.level}:$${l.netWorth}(D${l.day})`).join('  '));
-    expect(true).toBe(true);
+    expect(r.outcome).toBe('victory');
   });
 
   it('学生身份通关验证（标准/UK，达人策略）', () => {
@@ -341,6 +343,6 @@ describe('平衡模拟 · 稳健玩法', () => {
     console.log(`\n=== 学生 (normal/UK/student) ===`);
     console.log(`结果: ${r.outcome} | Day ${r.day} | Lv.${r.level}/${r.goalLevel} | 净资产 $${r.netWorth} / 目标 $${r.goalNetWorth} | 累计订单 ${r.totalOrders} | 累计营收 $${r.totalRevenue}`);
     console.log('升级轨迹:', r.levelAtNetWorth.map((l) => `Lv${l.level}:$${l.netWorth}(D${l.day})`).join('  '));
-    expect(true).toBe(true);
+    expect(r.outcome).toBe('victory');
   });
 });

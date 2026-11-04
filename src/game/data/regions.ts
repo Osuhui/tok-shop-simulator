@@ -63,7 +63,22 @@ export const REGIONS: Record<string, RegionConfig> = {
   },
 };
 
+/**
+ * 取区域配置。
+ * 未知区域（旧存档 / 脏数据）不再抛错打断每日推进，而是回退到 SEA 并留下日志；
+ * 需要在启动时严格校验的场合用 assertRegionConfig。
+ */
 export function getRegionConfig(regionId: string): RegionConfig {
+  const config = REGIONS[regionId];
+  if (!config) {
+    console.error(`[regions] 未知区域 "${regionId}"，已回退到 SEA`);
+    return REGIONS.SEA;
+  }
+  return config;
+}
+
+/** 严格版本：用于需要在启动阶段就失败的场合 */
+export function assertRegionConfig(regionId: string): RegionConfig {
   const config = REGIONS[regionId];
   if (!config) throw new Error(`Unknown region: ${regionId}`);
   return config;

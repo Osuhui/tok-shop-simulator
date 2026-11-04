@@ -1,15 +1,18 @@
-import React from 'react';
+﻿import React from 'react';
 import { Panel } from '../ui/Panel';
 import { useGameStore } from '../../stores/gameStore';
 import { formatGold, formatNumber } from '../../utils/format';
+import { useCashToday } from '../../hooks/useCashToday';
+import { calculateDailyOperatingCost } from '../../game/engine/formulas';
 
 interface Props { onClose: () => void }
 
 export const FinancePanel: React.FC<Props> = ({ onClose }) => {
   const player = useGameStore(s => s.player);
   const orders = useGameStore(s => s.orders);
-  const todayRevenue = useGameStore(s => s.todayRevenue);
-  const todayExpenses = useGameStore(s => s.todayExpenses);
+  const summary = useCashToday();
+  const todayRevenue = summary.orderPayments + summary.otherRevenue;
+  const todayExpenses = summary.totalExpenses;
 
   const totalPendingAmount = orders
     .filter(o => o.status === 'pending')
@@ -19,7 +22,7 @@ export const FinancePanel: React.FC<Props> = ({ onClose }) => {
     .filter(o => o.status === 'delivered')
     .reduce((sum, o) => sum + o.totalAmount, 0);
 
-  const netToday = todayRevenue - todayExpenses;
+  const netToday = summary.netProfit;
 
   return (
     <Panel title="💰 财务报表" onClose={onClose}>
@@ -82,7 +85,7 @@ export const FinancePanel: React.FC<Props> = ({ onClose }) => {
             </div>
             <div className="flex justify-between">
               <span className="text-slate-500">每日运营成本</span>
-              <span className="text-slate-400">{formatGold(10 + 2 * player.shopLevel)}</span>
+              <span className="text-slate-400">{formatGold(calculateDailyOperatingCost(player.shopLevel))}</span>
             </div>
           </div>
         </div>

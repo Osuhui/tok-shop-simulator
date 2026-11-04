@@ -1,11 +1,50 @@
 // ============================================================
 // 存档系统
+// ------------------------------------------------------------
+// 版本策略：读档时先跑 migrate()，把老存档缺失的字段补齐再交给游戏；
+// 不能只 warn 一句就放行（旧实现会让缺字段的档在运行时到处炸）。
 // ============================================================
 import type { GameState, SaveData } from '../types';
+import { INITIAL_PLAYER_STATE } from '../types';
 import { get as idbGet, set as idbSet, del as idbDel, keys as idbKeys } from 'idb-keyval';
+import { createInitialAchievements } from './AchievementSystem';
+import { createInitialMetricsHistory } from './MetricsSystem';
+import { createInitialTax } from './TaxSystem';
+import { GOALS } from '../data/goals';
 
 const SAVE_PREFIX = 'tokshop-save-slot-';
-const CURRENT_VERSION = '2.0.0';
+export const CURRENT_VERSION = '2.1.0';
+
+/** 把任意历史版本的存档补齐成当前 GameState（缺什么补什么，绝不覆盖已有值） */
+export function migrateState(raw: GameState): GameState {
+  const state: GameState = {
+    ...raw,
+    player: { ...INITIAL_PLAYER_STATE, ...raw.player },
+    inventory: (raw.inventory ?? []).map((i) => ({ ...i, isListed: i.isListed ?? true })),
+    orders: (raw.orders ?? []).map((o) => ({ ...o, taxAmount: o.taxAmount ?? 0 })),
+    notifications: raw.notifications ?? [],
+    certificates: raw.certificates ?? [],
+    competitors: raw.competitors ?? [],
+    employees: raw.employees ?? [],
+    campaigns: raw.campaigns ?? [],
+    loans: raw.loans ?? [],
+    reviews: raw.reviews ?? [],
+    tax: { ...createInitialTax(), ...raw.tax },
+    eventCooldowns: raw.eventCooldowns ?? {},
+    achievements: raw.achievements?.length ? raw.achievements : createInitialAchievements(),
+    metricsHistory: raw.metricsHistory ?? createInitialMetricsHistory(),
+    // 账本类字段是 2.1.0 新增：老档没有历史流水，从 0 起算（后续变动照常记账）
+    cashLedger: Array.isArray(raw.cashLedger) ? raw.cashLedger : [],
+    cashTotal: typeof raw.cashTotal === 'number' ? raw.cashTotal : 0,
+    goal: raw.goal ?? (raw.difficultyId ? GOALS[raw.difficultyId] : undefined),
+    netWorthHistory: raw.netWorthHistory ?? [],
+    onboardingRewardClaimed: raw.onboardingRewardClaimed ?? false,
+    competitionPressure: raw.competitionPressure ?? 1,
+    hotCategories: raw.hotCategories ?? [],
+    season: raw.season ?? 0,
+  };
+  return state;
+}
 
 export const SaveSystem = {
   /** 保存游戏 */
@@ -25,19 +64,16 @@ export const SaveSystem = {
     }
   },
 
-  /** 读取存档 */
+  /** 读取存档（自动迁移到当前版本） */
   async load(slot: number): Promise<SaveData | null> {
     try {
       const data = await idbGet(`${SAVE_PREFIX}${slot}`);
       if (!data) return null;
 
-      // 版本迁移
       if (data.version !== CURRENT_VERSION) {
-        console.warn(`Save version ${data.version} differs from current ${CURRENT_VERSION}, attempting migration`);
-        // 未来在此处理版本迁移逻辑
+        console.warn(`Save version ${data.version} → ${CURRENT_VERSION}, migrating`);
       }
-
-      return data as SaveData;
+      return { ...data, version: CURRENT_VERSION, state: migrateState(data.state) };
     } catch (err) {
       console.error('Load failed:', err);
       return null;
@@ -57,15 +93,16 @@ export const SaveSystem = {
 
   /** 获取所有存档信息 */
   async listSaves(): Promise<{ slot: number; slotName: string; timestamp: number; day: number }[]> {
+    if (typeof indexedDB === 'undefined') return [];
     try {
       const allKeys = await idbKeys();
-      const saveKeys = allKeys.filter(k => String(k).startsWith(SAVE_PREFIX));
+      const saveKeys = allKeys.filter((k) => String(k).startsWith(SAVE_PREFIX));
       const saves: { slot: number; slotName: string; timestamp: number; day: number }[] = [];
 
       for (const key of saveKeys) {
-        const data = await idbGet(key);
+        const data: SaveData | undefined = await idbGet(key);
         if (data) {
-          const slot = parseInt(String(key).replace(SAVE_PREFIX, ''));
+          const slot = parseInt(String(key).replace(SAVE_PREFIX, ''), 10);
           saves.push({
             slot,
             slotName: data.slotName || `存档 ${slot}`,
@@ -82,8 +119,9 @@ export const SaveSystem = {
     }
   },
 
-  /** 自动保存（每日结算后） */
+  /** 自动保存（每日结算后）；无 IndexedDB 的环境（测试/SSR）直接跳过 */
   async autoSave(state: GameState): Promise<void> {
-    await this.save(0, state, '自动存档');
+    if (typeof indexedDB === 'undefined') return;
+    await SaveSystem.save(0, state, '自动存档');
   },
 };

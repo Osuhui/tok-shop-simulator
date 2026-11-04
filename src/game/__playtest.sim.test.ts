@@ -1,14 +1,14 @@
 import { describe, it, expect } from 'vitest';
-import { writeFileSync } from 'fs';
+import { writeFileSync, mkdirSync } from 'fs';
 import { useGameStore } from '../stores/gameStore';
 import { runDay } from './engine/DayProcessor';
 import { EVENTS } from './data/events';
 import { tryTriggerEvent, driveChainEvent, resolveEventChoice } from './engine/EventEngine';
 import { applyCommands } from './engine/EffectBus';
 import { nextCooldownDay } from './engine/StoryEngine';
-import { LogisticsSystem } from './systems/LogisticsSystem';
-import { SourcingSystem } from './systems/SourcingSystem';
-import { shippingMultiplier } from './systems/CarriersSystem';
+import { SourcingSystem, purchaseDiscount } from './systems/SourcingSystem';
+import { ship } from './systems/Fulfillment';
+import { addCash } from './engine/cash';
 import { getProduct } from './data/products';
 import { INFLUENCERS } from './data/influencers';
 import { AffiliateSystem } from './systems/AffiliateSystem';
@@ -17,11 +17,19 @@ import { hireEmployee } from './systems/EmployeeSystem';
 import { fileTax } from './systems/TaxSystem';
 import { getUpgradeRequirement, canUpgrade, applyUpgrade } from './systems/ShopSystem';
 import { getRequiredCertIds, isShopOpen } from './systems/OpeningSystem';
+import { GOALS } from './data/goals';
 import { startCertificateApplication } from './systems/TaskSystem';
 import { CERT_DEFINITION_MAP } from './data/certificates';
 import type { GameState, IdentityId, DifficultyId, RegionId, GameEvent, EventChoice } from './types';
 
 const REGION: RegionId = 'UK';
+
+/** 模拟产物写到 tests/artifacts/，不再污染仓库根目录 */
+const ARTIFACTS = 'tests/artifacts';
+function writeArtifact(name: string, content: string) {
+  mkdirSync(ARTIFACTS, { recursive: true });
+  writeFileSync(`${ARTIFACTS}/${name}`, content);
+}
 
 function playerAct(state: GameState, day: number): GameState {
   let s = state;
@@ -35,23 +43,11 @@ function playerAct(state: GameState, day: number): GameState {
       }
     }
   }
-  // 1) 发货：把所有有库存的待发货订单发出
+  // 1) 发货：把所有待发货订单发出（唯一履约入口：扣库存 + 扣运费 + 记账）
   for (const o of s.orders) {
     if (o.status === 'pending') {
-      const inv = s.inventory.find((i) => i.productId === o.productId);
-      if (inv && inv.quantity >= o.quantity) {
-        const { result, updatedInventory } = LogisticsSystem.shipOrder(o, s.inventory, day);
-        if (result.success) {
-          const mult = shippingMultiplier(s, day);
-          const sc = Math.round((result.shippingCost ?? 0) * mult * 100) / 100;
-          s = {
-            ...s,
-            inventory: updatedInventory,
-            orders: s.orders.map((x) => (x.orderId === o.orderId ? { ...x, status: 'shipped' as const, shippingCost: sc } : x)),
-            player: { ...s.player, gold: Math.round((s.player.gold - sc) * 100) / 100 },
-          };
-        }
-      }
+      const r = ship(s, o.orderId, day);
+      if (r.success) s = r.state;
     }
   }
   // 2) 补货：在途也算库存水位；备货目标随店铺等级扩张（为接大达人单囤货）
@@ -63,7 +59,7 @@ function playerAct(state: GameState, day: number): GameState {
     const affordQty = Math.floor((s.player.gold * 0.5) / prod.cost);
     const buyQty = Math.min(stockTarget - totalQty, affordQty);
     if (buyQty > 0) {
-      const res = SourcingSystem.purchase(prod, buyQty, s.player.gold, 'self', s.player.currentRegion, day);
+      const res = SourcingSystem.purchase(prod, buyQty, s.player.gold, 'self', s.player.currentRegion, day, purchaseDiscount(s));
       if (res.success) {
         const newInv = [...s.inventory];
         const idx = newInv.findIndex((i) => i.productId === prod.id && i.warehouseType === 'self');
@@ -75,7 +71,7 @@ function playerAct(state: GameState, day: number): GameState {
             arrivalDay: Math.min(newInv[idx].arrivalDay ?? Infinity, res.inventoryItem.arrivalDay ?? Infinity),
           };
         else newInv.push(res.inventoryItem);
-        s = { ...s, player: { ...s.player, gold: Math.round((s.player.gold - res.cost) * 100) / 100 }, inventory: newInv };
+        s = addCash({ ...s, inventory: newInv }, -res.cost, 'sourcing', { day, label: prod.name });
       }
     }
   }
@@ -159,10 +155,10 @@ function resolveEvent(state: GameState, event: GameEvent): GameState {
     event.choices[0],
   );
   const { effects } = resolveEventChoice(choice);
-  // 与 gameStore.resolveEvent 一致：先扣选择成本，再经 EffectBus 施加效果
+  // 与 gameStore.resolveEvent 一致：先扣选择成本（记账），再经 EffectBus 施加效果
   let next =
     choice.cost && choice.cost > 0
-      ? { ...state, player: { ...state.player, gold: Math.round((state.player.gold - choice.cost) * 100) / 100 } }
+      ? addCash(state, -choice.cost, 'eventExpense', { day: state.player.day, label: event.title })
       : state;
   next = applyCommands(next, effects);
   const expiry = nextCooldownDay(next, event);
@@ -214,7 +210,7 @@ function simulate(identityId: IdentityId, difficultyId: DifficultyId, trace = fa
   const cash: Record<number, number> = {};
   const traceLines: string[] = [];
   const traceDone = (r: SimResult) => {
-    if (trace) writeFileSync('sim_diag.txt', traceLines.join('\n'));
+    if (trace) writeArtifact('sim_diag.txt', traceLines.join('\n'));
     return r;
   };
   let netWorth = 0;
@@ -253,6 +249,9 @@ function simulate(identityId: IdentityId, difficultyId: DifficultyId, trace = fa
       }
     } else if (state.goal && p.shopLevel >= state.goal.shopLevel && netWorth >= state.goal.netWorth) {
       return traceDone(finish('victory', day, state, netWorth, events, cash));
+    } else if (state.goal && day > state.goal.day) {
+      // 与 store 一致：超过目标期限未达成 → 结束
+      return traceDone(finish('deadline', day, state, netWorth, events, cash));
     }
     if (day === 31) cash[30] = Math.round(p.gold);
     if (day === 61) cash[60] = Math.round(p.gold);
@@ -299,15 +298,23 @@ describe('playtest simulation', () => {
           `  每局: `.padEnd(16) +
             rs.map((r) => `${r.reason}@D${r.day}(Lv${r.level}/NW${r.netWorth}/rev${r.orders})`).join(' | '),
         );
+
+        // 真断言（Phase 0）：理性玩家不应破产；每档难度至少有一局能在期限内通关
+        expect(rs.filter((r) => r.reason === 'bankruptcy')).toHaveLength(0);
+        expect(rs.some((r) => r.reason === 'victory')).toBe(true);
+        // 任何一局都不允许越过目标期限后还在"timeout"里空转
+        for (const r of rs) {
+          expect(r.day).toBeLessThanOrEqual(GOALS[diff].day + 1);
+        }
       }
     }
-    writeFileSync('sim_report.txt', lines.join('\n') + '\n');
-    expect(true).toBe(true);
+    writeArtifact('sim_report.txt', lines.join('\n') + '\n');
+    expect(lines.length).toBeGreaterThan(9);
   });
 
   it('probe：净资产轨迹标定（entrepreneur/normal，忽略通关上限，300 天）', () => {
     // 输出到 sim_diag.txt（PROBE 行），供目标数值标定
     const r = simulate('entrepreneur', 'normal', true, true);
-    expect(['victory', 'timeout', 'bankruptcy'].includes(r.reason)).toBe(true);
+    expect(['victory', 'timeout', 'bankruptcy', 'deadline'].includes(r.reason)).toBe(true);
   });
 });

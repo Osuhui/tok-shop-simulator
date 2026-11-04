@@ -3,6 +3,7 @@
 // ============================================================
 import type { GameState, PlayerState } from '../types';
 import { getLevelUpRequirement } from '../engine/formulas';
+import { addCash } from '../engine/cash';
 
 export interface LevelRequirement {
   revenueRequired: number;
@@ -31,10 +32,9 @@ export function applyUpgrade(state: GameState): GameState {
   const req = getUpgradeRequirement(state.player.shopLevel);
   if (!canUpgrade(state.player, req)) return state;
 
-  const player: PlayerState = {
-    ...state.player,
-    shopLevel: state.player.shopLevel + 1,
-    gold: Math.round((state.player.gold - req.goldCost) * 100) / 100,
+  const upgraded: GameState = {
+    ...state,
+    player: { ...state.player, shopLevel: state.player.shopLevel + 1 },
   };
-  return { ...state, player };
+  return addCash(upgraded, -req.goldCost, 'upgrade', { label: `升级 Lv.${state.player.shopLevel + 1}` });
 }

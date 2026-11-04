@@ -83,7 +83,7 @@ export const ListingPanel: React.FC<Props> = ({ onClose }) => {
             <div className="grid grid-cols-2 gap-2">
               {inStockItems.map(item => (
                 <div
-                  key={item.productId}
+                  key={`${item.productId}-${item.warehouseType}`}
                   onClick={() => { if (!item.isListed) { setSelectedItem(item.productId); setComplianceResult(null); } }}
                   className={`p-3 rounded-lg border transition-all ${
                     item.isListed

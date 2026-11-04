@@ -99,7 +99,7 @@ describe('竞争 AI CompetitionSystem', () => {
 
   it('competitionProcessor 运行不崩溃', () => {
     const s = createTestState({ competitors: createInitialCompetitors('UK') });
-    const ctx = { state: s, day: 10, newOrders: [], report: null, paymentReceived: 0, overduePenalty: 0, overdueCount: 0, todayRevenue: 0, todayExpenses: 0, todayOrdersCount: 0 };
+    const ctx = { state: s, day: 10, newOrders: [], report: null, paymentReceived: 0, overduePenalty: 0, overdueCount: 0, todayRevenue: 0, todayExpenses: 0, todayOrdersCount: 0, auditTriggered: false };
     const out = competitionProcessor(ctx, 10);
     expect(Number.isFinite(out.state.competitionPressure)).toBe(true);
   });

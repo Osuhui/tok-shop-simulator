@@ -1,4 +1,4 @@
-import React from 'react';
+﻿import React from 'react';
 import { Panel } from '../ui/Panel';
 import { ProgressBar } from '../ui/ProgressBar';
 import { Button } from '../ui/Button';
@@ -13,6 +13,7 @@ import { isShopOpen, getMissingCerts, getOpeningProgress } from '../../game/syst
 import { CERT_DEFINITION_MAP } from '../../game/data/certificates';
 import { Tooltip } from '../ui/Tooltip';
 import { KPI_GLOSSARY, DICTIONARY } from '../../game/data/glossary';
+import { useCashToday } from '../../hooks/useCashToday';
 
 interface Props { onClose: () => void }
 
@@ -41,8 +42,9 @@ export const DashboardPanel: React.FC<Props> = ({ onClose }) => {
   const orders = useGameStore(s => s.orders);
   const inventory = useGameStore(s => s.inventory);
   const goal = useGameStore(s => s.goal);
-  const todayRevenue = useGameStore(s => s.todayRevenue);
-  const todayExpenses = useGameStore(s => s.todayExpenses);
+  const summary = useCashToday();
+  const todayRevenue = summary.orderPayments + summary.otherRevenue;
+  const todayExpenses = summary.totalExpenses;
   const todayOrdersCount = useGameStore(s => s.todayOrdersCount);
   const netWorthHistory = useGameStore(s => s.netWorthHistory);
   const certificates = useGameStore(s => s.certificates);
@@ -56,7 +58,8 @@ export const DashboardPanel: React.FC<Props> = ({ onClose }) => {
   const region = REGIONS[player.currentRegion];
 
   const invValue = inventory.reduce((sum, it) => sum + (getProduct(it.productId)?.cost ?? 0) * it.quantity, 0);
-  const debt = useGameStore.getState().loans.reduce((sum, l) => sum + l.repayAmount, 0);
+  const loans = useGameStore(s => s.loans);
+  const debt = loans.reduce((sum, l) => sum + l.repayAmount, 0);
   const netWorth = Math.round((player.gold + invValue - debt) * 100) / 100;
 
   const dailyProfit = todayRevenue - todayExpenses;

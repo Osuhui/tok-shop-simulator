@@ -1,8 +1,11 @@
 // ============================================================
 // 员工系统：招聘客服/运营/打包员，月度发薪，打包员自动发货
+// 记账：招聘与发薪都经 addCash 记入经营支出（salary）；
+//       打包员发货复用 Fulfillment.shipAllPending，运费照扣（P1-3）。
 // ============================================================
-import type { GameState, Employee, EmployeeRole, InventoryItem, Order } from '../types';
-import { LogisticsSystem } from './LogisticsSystem';
+import type { GameState, Employee, EmployeeRole } from '../types';
+import { shipAllPending } from './Fulfillment';
+import { addCash, round2 } from '../engine/cash';
 import type { DayProcessor } from '../engine/DayProcessor';
 
 export const EMPLOYEE_DEFS: Record<EmployeeRole, { name: string; salary: number; desc: string }> = {
@@ -25,13 +28,13 @@ export function hireEmployee(state: GameState, role: EmployeeRole, day: number):
     salary: def.salary,
     hiredDay: day,
   };
-  return {
-    state: {
-      ...state,
-      employees: [...state.employees, employee],
-      player: { ...state.player, gold: state.player.gold - def.salary },
-    },
-  };
+  const next = addCash(
+    { ...state, employees: [...state.employees, employee] },
+    -def.salary,
+    'salary',
+    { day, label: `入职：${def.name}` },
+  );
+  return { state: next };
 }
 
 /** 客服降低退货率、运营提升流量（供 FinanceSystem 读取） */
@@ -45,45 +48,26 @@ export function employeeTrafficMultiplier(state: GameState): number {
   return 1 + 0.25 * ops;
 }
 
-/** 打包员自动发货：处理所有 pending 订单 */
-function autoShip(state: GameState, day: number): { orders: Order[]; inventory: InventoryItem[] } {
-  let inventory = state.inventory;
-  let orders = state.orders;
-  const hasPacker = state.employees.some((e) => e.role === 'packer');
-  if (!hasPacker) return { orders, inventory };
-
-  for (const order of orders) {
-    if (order.status !== 'pending') continue;
-    const { result, updatedInventory } = LogisticsSystem.shipOrder(order, inventory, day);
-    if (result.success) {
-      inventory = updatedInventory;
-      orders = orders.map((o) =>
-        o.orderId === order.orderId ? { ...o, status: 'shipped' as const, shippingCost: result.shippingCost } : o,
-      );
-    }
-  }
-  return { orders, inventory };
-}
-
 export const employeeProcessor: DayProcessor = (ctx) => {
   let state = ctx.state;
 
-  // 打包员自动发货
-  const shipped = autoShip(state, ctx.day);
-  state = { ...state, orders: shipped.orders, inventory: shipped.inventory };
+  // 打包员自动发货：与手动发货走同一条履约入口（扣库存 + 扣运费）
+  if (state.employees.some((e) => e.role === 'packer')) {
+    const res = shipAllPending(state, ctx.day);
+    state = res.state;
+  }
 
   // 月度发薪
   if (ctx.day % 30 === 0 && state.employees.length > 0) {
-    let gold = state.player.gold;
     const remaining: Employee[] = [];
     const notifications = [...state.notifications];
     for (const emp of state.employees) {
-      if (gold >= emp.salary) {
-        gold -= emp.salary;
+      if (state.player.gold >= emp.salary) {
+        state = addCash(state, -emp.salary, 'salary', { day: ctx.day, label: `月薪：${emp.name}` });
         remaining.push(emp);
       } else {
         notifications.push({
-          id: `notif-leave-${emp.id}`,
+          id: `notif-leave-${emp.id}-${ctx.day}`,
           title: '员工离职',
           message: `${emp.name} 因发不出薪资离职了…`,
           type: 'warning',
@@ -92,13 +76,8 @@ export const employeeProcessor: DayProcessor = (ctx) => {
         });
       }
     }
-    state = {
-      ...state,
-      employees: remaining,
-      notifications,
-      player: { ...state.player, gold: Math.round(gold * 100) / 100 },
-    };
+    state = { ...state, employees: remaining, notifications };
   }
 
-  return { ...ctx, state };
+  return { ...ctx, state: { ...state, player: { ...state.player, gold: round2(state.player.gold) } } };
 };

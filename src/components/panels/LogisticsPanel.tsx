@@ -2,6 +2,7 @@ import React from 'react';
 import { Panel } from '../ui/Panel';
 import { Button } from '../ui/Button';
 import { useGameStore } from '../../stores/gameStore';
+import { findInventory } from '../../game/systems/InventorySystem';
 
 interface Props { onClose: () => void }
 
@@ -56,7 +57,7 @@ export const LogisticsPanel: React.FC<Props> = ({ onClose }) => {
         <h4 className="text-sm text-slate-400 mb-2">📋 当前库存</h4>
         <div className="grid grid-cols-2 gap-2">
           {inventory.filter(i => i.quantity > 0 || i.inboundQuantity > 0).map(item => (
-            <div key={item.productId} className="bg-slate-800/50 rounded-lg p-2 text-xs">
+            <div key={`${item.productId}-${item.warehouseType}`} className="bg-slate-800/50 rounded-lg p-2 text-xs">
               <p className="text-slate-300">{item.productId}</p>
               <p className="text-slate-500">
                 可用：{item.quantity} | 在途：{item.inboundQuantity}
@@ -78,7 +79,7 @@ export const LogisticsPanel: React.FC<Props> = ({ onClose }) => {
             <p className="text-slate-500 text-sm text-center py-4">暂无待发货订单</p>
           ) : (
             pendingOrders.map(order => {
-              const invItem = inventory.find(i => i.productId === order.productId);
+              const invItem = findInventory(inventory, order.productId, order.shippingType);
               const canShip = invItem && invItem.quantity >= order.quantity;
 
               return (

@@ -19,22 +19,3 @@ export function nextCooldownDay(state: GameState, event: GameEvent): number | un
   if (!event.cooldownDays) return undefined;
   return state.player.day + event.cooldownDays;
 }
-
-/**
- * 取某剧情链的下一个可触发事件：按 chainStage 升序，跳过仍在冷却中的节点。
- * 用于让"海关扣货 → 办 CE 证 → 解锁通关能力"这类剧情按序、可重复推进。
- */
-export function getNextChainEvent(
-  state: GameState,
-  chainId: string,
-  pool: GameEvent[],
-): GameEvent | null {
-  const chainEvents = pool
-    .filter((e) => e.chainId === chainId)
-    .sort((a, b) => (a.chainStage ?? 0) - (b.chainStage ?? 0));
-
-  for (const ev of chainEvents) {
-    if (isEventAvailable(state, ev)) return ev;
-  }
-  return null;
-}

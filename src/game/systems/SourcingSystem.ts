@@ -1,9 +1,16 @@
 // ============================================================
 // 供应链选品系统
 // ============================================================
-import type { Product, RegionId, InventoryItem } from '../types';
+import type { Product, RegionId, InventoryItem, GameState } from '../types';
 import { calculatePurchaseCost } from '../engine/formulas';
 import { getProductsByRegion } from '../data/products';
+import { IDENTITIES } from '../data/identities';
+
+/** 身份采购折扣（"电商老手"=0.9，其余 1） */
+export function purchaseDiscount(state: GameState): number {
+  const identity = IDENTITIES[state.identityId ?? 'entrepreneur'];
+  return identity?.purchaseDiscount ?? 1;
+}
 
 export const SourcingSystem = {
   /** 获取当前区域可用货盘（每7天刷新一次，在不同天显示不同子集） */
@@ -17,7 +24,7 @@ export const SourcingSystem = {
     return shuffled.slice(0, count);
   },
 
-  /** 采购商品 */
+  /** 采购商品（discount 为身份折扣，默认 1） */
   purchase(
     product: Product,
     quantity: number,
@@ -25,8 +32,9 @@ export const SourcingSystem = {
     warehouseType: 'self' | 'overseas',
     region: RegionId,
     currentDay: number,
+    discount = 1,
   ): { success: boolean; cost: number; inventoryItem: InventoryItem; error?: string } {
-    const cost = calculatePurchaseCost(product, quantity);
+    const cost = calculatePurchaseCost(product, quantity, discount);
 
     if (cost > currentGold) {
       return { success: false, cost: 0, inventoryItem: null as any, error: '资金不足' };

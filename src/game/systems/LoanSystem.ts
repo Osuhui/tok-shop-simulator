@@ -3,6 +3,7 @@
 // ============================================================
 import type { GameState, Loan, LoanType } from '../types';
 import type { DayProcessor } from '../engine/DayProcessor';
+import { addCash } from '../engine/cash';
 import { gracePeriodDays, penaltyMultiplier } from './OpeningSystem';
 
 interface LoanProduct {
@@ -54,11 +55,12 @@ export function takeLoan(state: GameState, type: LoanType, day: number): { state
     takenDay: day,
   };
   return {
-    state: {
-      ...state,
-      loans: [...state.loans, loan],
-      player: { ...state.player, gold: state.player.gold + prod.principal },
-    },
+    state: addCash(
+      { ...state, loans: [...state.loans, loan] },
+      prod.principal,
+      'loanIn',
+      { day, label: prod.name },
+    ),
   };
 }
 
@@ -67,11 +69,12 @@ export function repayLoan(state: GameState, loanId: string): { state: GameState;
   if (!loan) return { state, error: '贷款不存在' };
   if (state.player.gold < loan.repayAmount) return { state, error: '资金不足' };
   return {
-    state: {
-      ...state,
-      loans: state.loans.filter((l) => l.id !== loanId),
-      player: { ...state.player, gold: Math.round((state.player.gold - loan.repayAmount) * 100) / 100 },
-    },
+    state: addCash(
+      { ...state, loans: state.loans.filter((l) => l.id !== loanId) },
+      -loan.repayAmount,
+      'loanRepay',
+      { label: loan.id },
+    ),
   };
 }
 
@@ -96,10 +99,12 @@ export const loanProcessor: DayProcessor = (ctx) => {
       ),
       player: {
         ...state.player,
-        gold: Math.round((state.player.gold - penalty) * 100) / 100,
         healthScore: Math.max(0, state.player.healthScore - 0.3),
       },
     };
+    if (penalty > 0) {
+      state = addCash(state, -penalty, 'loanPenalty', { day: ctx.day, label: loan.id });
+    }
   }
   return { ...ctx, state };
 };

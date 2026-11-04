@@ -51,7 +51,7 @@ describe('DayProcessor', () => {
     const withCert = startCertificateApplication(applying, 'CE').state; // grantedDay = day + 7
     const grantedDay = withCert.certificates[0].grantedDay!;
     const ctx = advanceCertificatesProcessor(
-      { state: withCert, day: grantedDay, newOrders: [], report: null, paymentReceived: 0, overduePenalty: 0, overdueCount: 0, todayRevenue: 0, todayExpenses: 0, todayOrdersCount: 0 },
+      { state: withCert, day: grantedDay, newOrders: [], report: null, paymentReceived: 0, overduePenalty: 0, overdueCount: 0, todayRevenue: 0, todayExpenses: 0, todayOrdersCount: 0, auditTriggered: false },
       grantedDay,
     );
     expect(ctx.state.certificates[0].status).toBe('active');

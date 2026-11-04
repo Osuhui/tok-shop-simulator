@@ -1,8 +1,16 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { runDay } from './DayProcessor';
 import { createTestState, makeTestOrder } from '../testFixtures';
 
 describe('结算一次性（BUG#3 配套修复）', () => {
+  beforeEach(() => {
+    // 关闭随机退款分支，避免断言抖动
+    vi.spyOn(Math, 'random').mockReturnValue(0.99);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('runDay：已签收订单回款只结算一次（paid 标记）', () => {
     const order = makeTestOrder();
     const s = createTestState({

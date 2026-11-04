@@ -1,8 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { useGameStore } from '../../stores/gameStore';
 import { useUIStore } from '../../stores/uiStore';
 import { useGameLoop } from '../../hooks/useGameLoop';
-import { GameScene } from '../scene/GameScene';
+
+// 3D 场景按需加载：把 three / @react-three 从首屏关键路径上挪走
+const GameScene = lazy(() => import('../scene/GameScene').then((m) => ({ default: m.GameScene })));
 import { TopBar } from '../hud/TopBar';
 import { BottomNav } from '../hud/BottomNav';
 import { NotificationToast } from '../hud/NotificationToast';
@@ -36,8 +38,6 @@ import { getMissingCerts } from '../../game/systems/OpeningSystem';
 export const GameScreen: React.FC = () => {
   const activePanel = useGameStore(s => s.activePanel);
   const setActivePanel = useGameStore(s => s.setActivePanel);
-  const initNewGame = useGameStore(s => s.initNewGame);
-  const player = useGameStore(s => s.player);
   const gamePhase = useGameStore(s => s.gamePhase);
   const showNotifications = useUIStore(s => s.showNotifications);
   const showSettings = useUIStore(s => s.showSettings);
@@ -60,13 +60,6 @@ export const GameScreen: React.FC = () => {
 
   // 启动游戏循环
   useGameLoop();
-
-  // 首次进入初始化
-  useEffect(() => {
-    if (gamePhase === 'menu') {
-      initNewGame();
-    }
-  }, []);
 
   const renderPanel = () => {
     if (!activePanel) return null;
@@ -96,14 +89,17 @@ export const GameScreen: React.FC = () => {
 
   return (
     <div className="h-screen w-screen overflow-hidden bg-slate-950">
-      {/* 3D场景层 */}
-      <GameScene />
+      {/* 3D场景层（懒加载，加载完成前是纯色背景） */}
+      <Suspense fallback={<div className="absolute inset-0 bg-slate-950" />}>
+        <GameScene />
+      </Suspense>
 
       {/* HUD层 */}
       <TopBar />
       <BottomNav />
       <NotificationToast />
       <FxLayer />
+      <NowDoBanner />
 
       {/* 面板层 */}
       <AnimatePresence>
@@ -140,7 +136,7 @@ export const GameScreen: React.FC = () => {
                     </p>
                     <p className="text-xs text-slate-500 mt-0.5">{n.message}</p>
                     <p className="text-[10px] text-slate-600 mt-1">
-                      Day {player.day}
+                      {new Date(n.timestamp).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}
                     </p>
                   </div>
                   {!n.read && <span className="w-2 h-2 bg-purple-500 rounded-full flex-shrink-0 mt-1.5" />}
@@ -187,6 +183,44 @@ export const GameScreen: React.FC = () => {
       {/* 首次进入新手引导浮层 */}
       <OnboardingModal isOpen={gamePhase === 'playing' && !onboardingSeen} onClose={setOnboardingSeen} />
     </div>
+  );
+};
+
+const NowDoBanner: React.FC = () => {
+  const activePanel = useGameStore(s => s.activePanel);
+  const gamePhase = useGameStore(s => s.gamePhase);
+  const orders = useGameStore(s => s.orders);
+  const inventory = useGameStore(s => s.inventory);
+  const setActivePanel = useGameStore(s => s.setActivePanel);
+
+  if (gamePhase !== 'playing' || activePanel) return null;
+
+  const missingCerts = getMissingCerts(useGameStore.getState());
+  const unlistedCount = inventory.filter(i => i.quantity > 0 && !(i.isListed ?? false)).length;
+  const pendingCount = orders.filter(o => o.status === 'pending').length;
+  const hasOrder = orders.some(o => o.status !== 'pending');
+
+  let hint: { text: string; panel: string } | null = null;
+  if (missingCerts.length > 0) {
+    hint = { text: '🔒 先去「办证」筹备开业，办齐才能上架接单', panel: 'compliance' };
+  } else if (unlistedCount > 0) {
+    hint = { text: '📝 去「上架」开张未上架的商品', panel: 'listing' };
+  } else if (pendingCount > 0) {
+    hint = { text: '📦 去「物流」发出待处理订单', panel: 'logistics' };
+  } else if (!hasOrder) {
+    hint = { text: '⏳ 等待自然流量，或去「达人」引流', panel: 'talentHub' };
+  }
+  if (!hint) return null;
+
+  return (
+    <button
+      onClick={() => setActivePanel(hint!.panel)}
+      className="fixed top-[44px] left-1/2 -translate-x-1/2 z-30 bg-rose-600/90 hover:bg-rose-600 text-white text-xs font-medium px-4 py-1.5 rounded-full shadow-lg cursor-pointer transition-colors flex items-center gap-2"
+    >
+      <span>👉 现在去做</span>
+      <span className="opacity-90">{hint.text.replace(/^[^ ]+ /, '')}</span>
+      <span className="font-bold">→</span>
+    </button>
   );
 };
 

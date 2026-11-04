@@ -1,5 +1,12 @@
 // ============================================================
-// 财务结算系统
+// 财务结算系统（现金制）
+// ------------------------------------------------------------
+// 口径约定（docs/plans/Repair_Plan_2026-11-03.md ADR-3）：
+// - 所有现金流经 engine/cash.ts 的 addCash 落账，报表只做"聚合"，不另算一套数字；
+// - 采购成本在购买当日入账（sourcing），运费在发货当日入账（shipping），
+//   因此结算日不再重复计入这两项（旧实现会把它们二次计进 expenses）；
+// - 流转税为"代收代缴"：订单回款时把税额记入 taxOwed 负债，缴税时才出账；
+// - 恒等式：Δgold == netProfit + financingNet + taxNet。
 // ============================================================
 import type { GameState, Order, InventoryItem } from '../types';
 import { calculatePlatformFee, calculateDailyOperatingCost } from '../engine/formulas';
@@ -7,99 +14,139 @@ import { getRegionConfig } from '../data/regions';
 import { getProduct } from '../data/products';
 import { seasonForDay } from '../data/seasonConfig';
 import { isShopOpen } from './OpeningSystem';
+import { availableQty } from './InventorySystem';
+import { addCash, ledgerForDay, summarizeLedger, round2 } from '../engine/cash';
+import { getTaxRule } from '../data/taxRules';
 
 export interface DailyFinanceReport {
   day: number;
-  /** 收入明细 */
+  /** 收入明细（不含代收税金） */
   revenue: {
-    orderPayments: number;    // 已签收订单回款
-    refunds: number;          // 退款
-    other: number;            // 其他收入
+    orderPayments: number;
+    other: number;
   };
-  /** 支出明细 */
+  /** 支出明细（正数） */
   expenses: {
-    platformFees: number;     // 平台佣金
-    influencerCommissions: number; // 达人佣金
-    shippingCosts: number;    // 物流运费
-    storageFees: number;      // 海外仓仓储费
-    operatingCost: number;    // 固定运营成本
-    fines: number;            // 罚款
-    sourcingCost: number;     // 采购成本
+    refunds: number;
+    platformFees: number;
+    influencerCommissions: number;
+    storageFees: number;
+    operatingCost: number;
+    salary: number;
+    marketing: number;
+    sourcing: number;
+    shipping: number;
+    fines: number;
+    other: number;
   };
+  /** 融资（本金进出，不计入经营利润） */
+  financing: {
+    loansIn: number;
+    loansOut: number;
+    penalties: number;
+  };
+  /** 代收代缴税金 */
+  tax: {
+    collected: number;
+    paid: number;
+  };
+  /** 经营利润 */
   netProfit: number;
+  /** 当日现金净变动（== 当日 Δgold） */
+  cashDelta: number;
 }
 
 export const FinanceSystem = {
-  /** 每日结算 */
+  /**
+   * 每日结算：回款、代收税金、平台佣金、达人佣金、退款、仓储费、固定运营成本。
+   * 采购与运费已在发生时入账，这里不再重复。
+   */
   dailySettle(
     state: GameState,
     orders: Order[],
     inventory: InventoryItem[],
     day: number,
-  ): { report: DailyFinanceReport; paymentReceived: number } {
+  ): { state: GameState; report: DailyFinanceReport; paymentReceived: number } {
     const region = getRegionConfig(state.player.currentRegion);
+    let next = state;
 
-    // --- 收入 ---
-    // 已签收订单回款
     const settledOrders = orders.filter(
-      o => o.status === 'delivered' && o.expectedPaymentDay <= day && !o.paid
+      (o) => o.status === 'delivered' && o.expectedPaymentDay <= day && !o.paid,
     );
-    const orderPayments = settledOrders.reduce((sum, o) => sum + o.totalAmount, 0);
 
-    // 退款 (UK高退货率，客服可降低)
+    // --- 货到付款拒收：COD 订单在签收环节有一定概率被拒（不产生回款，商品按退货处理）---
+    const rejectedIds = new Set<string>();
+    for (const o of settledOrders) {
+      if (o.isCOD && Math.random() < region.codRejectRate) {
+        rejectedIds.add(o.orderId);
+      }
+    }
+
+    // --- 回款（含代收税金）---
+    let paymentReceived = 0;
+    let taxCollected = 0;
+    for (const o of settledOrders) {
+      if (rejectedIds.has(o.orderId)) continue;
+      const tax = o.taxAmount ?? 0;
+      next = addCash(next, o.totalAmount, 'orderRevenue', { label: o.orderId, day });
+      if (tax > 0) {
+        next = addCash(next, tax, 'taxCollected', { label: o.orderId, day });
+        next = { ...next, tax: { ...next.tax, taxOwed: round2(next.tax.taxOwed + tax) } };
+        taxCollected = round2(taxCollected + tax);
+      }
+      paymentReceived = round2(paymentReceived + o.totalAmount + tax);
+    }
+
+    // --- 退款（客服降低退货率；被拒收的单不再走退款）---
     const csCount = state.employees.filter((e) => e.role === 'cs').length;
     const refundRate = region.returnRate * Math.max(0.8, 1 - 0.03 * csCount);
-    const refunds = settledOrders.reduce((sum, o) => {
+    for (const o of settledOrders) {
+      if (rejectedIds.has(o.orderId)) continue;
       if (Math.random() < refundRate) {
-        return sum + o.totalAmount;
+        next = addCash(next, -o.totalAmount, 'refund', { label: o.orderId, day });
+        paymentReceived = round2(paymentReceived - o.totalAmount);
       }
-      return sum;
-    }, 0);
+    }
 
-    // --- 支出 ---
-    const platformFees = settledOrders.reduce(
-      (sum, o) => sum + calculatePlatformFee(o.totalAmount, o.region), 0
+    // --- 平台佣金 / 达人佣金 ---
+    for (const o of settledOrders) {
+      if (rejectedIds.has(o.orderId)) continue;
+      const fee = calculatePlatformFee(o.totalAmount, o.region);
+      next = addCash(next, -fee, 'platformFee', { label: o.orderId, day });
+      if (o.influencerId && o.influencerCommission) {
+        next = addCash(next, -o.totalAmount * o.influencerCommission, 'influencerCommission', {
+          label: o.influencerId,
+          day,
+        });
+      }
+    }
+
+    // 被拒收的订单转为 cancelled，避免下一日重复判定
+    if (rejectedIds.size > 0) {
+      next = {
+        ...next,
+        orders: next.orders.map((o) =>
+          rejectedIds.has(o.orderId) ? { ...o, status: 'cancelled' as const } : o,
+        ),
+      };
+    }
+
+    // --- 仓储费 / 固定运营成本 ---
+    const storageFees = round2(
+      inventory
+        .filter((i) => i.warehouseType === 'overseas' && i.quantity > 0)
+        .reduce((sum, i) => sum + i.quantity * (i.storageFeePerDay || 0.05), 0),
     );
-
-    const influencerCommissions = settledOrders
-      .filter(o => o.influencerId && o.influencerCommission)
-      .reduce((sum, o) => sum + o.totalAmount * (o.influencerCommission || 0), 0);
-
-    const shippingCosts = settledOrders
-      .filter(o => o.status === 'delivered')
-      .reduce((sum, o) => sum + o.shippingCost, 0);
-
-    const storageFees = inventory
-      .filter(i => i.warehouseType === 'overseas' && i.quantity > 0)
-      .reduce((sum, i) => sum + i.quantity * (i.storageFeePerDay || 0.05), 0);
+    if (storageFees > 0) next = addCash(next, -storageFees, 'storage', { day });
 
     const operatingCost = calculateDailyOperatingCost(state.player.shopLevel);
-    const sourcingCost = settledOrders.reduce((sum, o) => sum + (getProduct(o.productId)?.cost || 0) * o.quantity, 0);
+    next = addCash(next, -operatingCost, 'operating', { day });
 
-    const totalRevenue = orderPayments - refunds;
-    const totalExpenses = platformFees + influencerCommissions + shippingCosts + storageFees + operatingCost + sourcingCost;
-    const netProfit = Math.round((totalRevenue - totalExpenses) * 100) / 100;
-
+    const summary = summarizeLedger(ledgerForDay(next, day));
     return {
-      report: {
-        day,
-        revenue: {
-          orderPayments: Math.round(orderPayments * 100) / 100,
-          refunds: Math.round(refunds * 100) / 100,
-          other: 0,
-        },
-        expenses: {
-          platformFees: Math.round(platformFees * 100) / 100,
-          influencerCommissions: Math.round(influencerCommissions * 100) / 100,
-          shippingCosts: Math.round(shippingCosts * 100) / 100,
-          storageFees: Math.round(storageFees * 100) / 100,
-          operatingCost: Math.round(operatingCost * 100) / 100,
-          fines: 0,
-          sourcingCost: Math.round(sourcingCost * 100) / 100,
-        },
-        netProfit,
-      },
-      paymentReceived: Math.round((orderPayments - refunds) * 100) / 100,
+      state: next,
+      report: buildReport(day, summary),
+      paymentReceived,
     };
   },
 
@@ -120,37 +167,42 @@ export const FinanceSystem = {
         levelBoost,
     );
 
-    const orders: Order[] = [];
-    const availableProducts = state.inventory.filter(i => i.quantity > 0 && (i.isListed ?? false));
-
+    // 只有"已上架 + 有可售余量"的库存才能承接新订单（ADR-1）
+    const availableProducts = state.inventory.filter(
+      (i) => (i.isListed ?? false) && availableQty(state, i.productId, i.warehouseType) > 0,
+    );
     if (availableProducts.length === 0) return [];
+
+    const taxRate = getTaxRule(state.player.currentRegion).rate;
+    const orders: Order[] = [];
 
     for (let i = 0; i < traffic; i++) {
       const invItem = availableProducts[Math.floor(Math.random() * availableProducts.length)];
       const qty = 1 + Math.floor(Math.random() * 3);
 
-      // 限制不超过库存
-      const actualQty = Math.min(qty, invItem.quantity);
+      // 限制不超过可售余量（防止超卖）
+      const actualQty = Math.min(qty, availableQty(state, invItem.productId, invItem.warehouseType));
       if (actualQty <= 0) continue;
 
       const unitPrice = invItem.warehouseType === 'overseas'
         ? region.customerPriceRange[1] * (0.8 + Math.random() * 0.2)
         : region.customerPriceRange[0] + Math.random() * (region.customerPriceRange[1] - region.customerPriceRange[0]);
 
-      const totalAmount = Math.round(unitPrice * actualQty * 100) / 100;
-      const isCOD = region.supportsCOD && Math.random() < region.codRejectRate;
+      const totalAmount = round2(unitPrice * actualQty);
+      const isCOD = region.supportsCOD;
 
       orders.push({
         orderId: `ORG-${day}-${i}`,
         productId: invItem.productId,
-        productName: invItem.productId, // 简化为productId
+        productName: getProduct(invItem.productId)?.name ?? invItem.productId,
         quantity: actualQty,
-        unitPrice: Math.round(unitPrice * 100) / 100,
+        unitPrice: round2(unitPrice),
         totalAmount,
+        taxAmount: round2(totalAmount * taxRate),
         shippingCost: 0,
         platformFeeRate: region.platformFeeRate,
         status: 'pending',
-        shippingType: region.requiresOverseasWarehouse ? 'overseas' : 'self',
+        shippingType: invItem.warehouseType,
         region: state.player.currentRegion,
         createdAt: day,
         deadline: day + 2,
@@ -162,3 +214,40 @@ export const FinanceSystem = {
     return orders;
   },
 };
+
+function buildReport(day: number, summary: ReturnType<typeof summarizeLedger>): DailyFinanceReport {
+  const ex = summary.expenses;
+  return {
+    day,
+    revenue: {
+      orderPayments: summary.orderPayments,
+      other: summary.otherRevenue,
+    },
+    expenses: {
+      refunds: summary.refunds,
+      platformFees: ex.platformFee ?? 0,
+      influencerCommissions: ex.influencerCommission ?? 0,
+      storageFees: ex.storage ?? 0,
+      operatingCost: ex.operating ?? 0,
+      salary: ex.salary ?? 0,
+      marketing: ex.marketing ?? 0,
+      sourcing: ex.sourcing ?? 0,
+      shipping: ex.shipping ?? 0,
+      fines: ex.fine ?? 0,
+      other: round2(
+        (ex.certificate ?? 0) + (ex.upgrade ?? 0) + (ex.eventExpense ?? 0) + (ex.otherExpense ?? 0),
+      ),
+    },
+    financing: {
+      loansIn: summary.loansIn,
+      loansOut: summary.loansOut,
+      penalties: summary.loanPenalties,
+    },
+    tax: {
+      collected: summary.taxCollected,
+      paid: summary.taxPaid,
+    },
+    netProfit: summary.netProfit,
+    cashDelta: summary.cashDelta,
+  };
+}

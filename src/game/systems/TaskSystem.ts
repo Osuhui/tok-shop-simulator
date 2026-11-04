@@ -6,6 +6,7 @@
 import type { CertId, Certificate, GameState } from '../types';
 import type { DayProcessor } from '../engine/DayProcessor';
 import { CERT_DEFINITION_MAP } from '../data/certificates';
+import { addCash } from '../engine/cash';
 
 /** 发起证件申请：扣办理费、置为 applying，并计算预计下发日。
  *  - 证件不存在 / 办理中或已持有 / 资金不足 → error（同 takeLoan 的 { state, error } 惯例）
@@ -42,16 +43,13 @@ export function startCertificateApplication(
   };
 
   const others = state.certificates.filter((c) => c.id !== certId);
-  return {
-    state: {
-      ...state,
-      certificates: [...others, cert],
-      player: {
-        ...state.player,
-        gold: Math.round((state.player.gold - def.cost) * 100) / 100,
-      },
-    },
-  };
+  const next = addCash(
+    { ...state, certificates: [...others, cert] },
+    -def.cost,
+    'certificate',
+    { day: appliedDay, label: def.name },
+  );
+  return { state: next };
 }
 
 /** 每日推进证件：到期待审的 applying -> active（可挂到 DayProcessor 注册表） */

@@ -12,13 +12,18 @@ const App: React.FC = () => {
     case 'playing':
     case 'event':
       return <GameScreen />;
-    case 'gameOver':
+    case 'gameOver': {
+      const missedDeadline = useGameStore.getState().endReason === 'deadline';
       return (
         <div className="min-h-screen bg-slate-950 flex items-center justify-center">
           <div className="text-center px-6">
-            <div className="text-6xl mb-4">💸</div>
-            <h1 className="text-3xl font-bold text-red-400 mb-2">破产了！</h1>
-            <p className="text-slate-400 mb-6">资金耗尽，你的跨境小店之旅暂告一段落。</p>
+            <div className="text-6xl mb-4">{missedDeadline ? '⌛' : '💸'}</div>
+            <h1 className="text-3xl font-bold text-red-400 mb-2">{missedDeadline ? '经营期限已到' : '破产了！'}</h1>
+            <p className="text-slate-400 mb-6">
+              {missedDeadline
+                ? '没能在目标期限内达成等级与净资产目标，小店暂时止步于此。'
+                : '资金耗尽，你的跨境小店之旅暂告一段落。'}
+            </p>
             <button
               onClick={() => {
                 const store = useGameStore.getState();
@@ -31,6 +36,7 @@ const App: React.FC = () => {
           </div>
         </div>
       );
+    }
     case 'victory':
       return (
         <div className="min-h-screen bg-slate-950 flex items-center justify-center">
