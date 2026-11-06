@@ -21,6 +21,8 @@ import { LoanPanel } from '../panels/LoanPanel';
 import { MarketingPanel } from '../panels/MarketingPanel';
 import { CarrierPanel } from '../panels/CarrierPanel';
 import { ListingPanel } from '../panels/ListingPanel';
+import { MarketResearchPanel } from '../panels/MarketResearchPanel';
+import { CustomerInteractionPanel } from '../panels/CustomerInteractionPanel';
 import { CompliancePanel } from '../panels/CompliancePanel';
 import { AchievementPanel } from '../panels/AchievementPanel';
 import { DataPanel } from '../panels/DataPanel';
@@ -71,6 +73,8 @@ export const GameScreen: React.FC = () => {
       case 'sourcing': return <SourcingPanel onClose={onClose} />;
       case 'talentHub': return <TalentHubPanel onClose={onClose} />;
       case 'listing': return <ListingPanel onClose={onClose} />;
+      case 'marketResearch': return <MarketResearchPanel onClose={onClose} />;
+      case 'customerInteraction': return <CustomerInteractionPanel onClose={onClose} />;
       case 'orders': return <OrderPanel onClose={onClose} />;
       case 'logistics': return <LogisticsPanel onClose={onClose} />;
       case 'finance': return <FinancePanel onClose={onClose} />;

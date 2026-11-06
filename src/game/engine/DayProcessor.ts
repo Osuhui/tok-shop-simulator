@@ -22,6 +22,7 @@ import { marketingProcessor } from '../systems/MarketingSystem';
 import { loanProcessor } from '../systems/LoanSystem';
 import { sourcingProcessor } from '../systems/SourcingTrendSystem';
 import { achievementProcessor } from '../systems/AchievementSystem';
+import { cleanupExpiredInsights } from '../systems/MarketResearchSystem';
 import { addCash, ledgerForDay, summarizeLedger, operatingRevenue, round2 } from './cash';
 import { cleanupExpiredRules, updatePreview } from './StoryDirector';
 
@@ -160,6 +161,12 @@ const storyDirectorProcessor: DayProcessor = (ctx) => {
   return { ...ctx, state };
 };
 
+/** 选品研究：清理过期的洞察和增益 */
+const insightCleanupProcessor: DayProcessor = (ctx) => ({
+  ...ctx,
+  state: cleanupExpiredInsights(ctx.state),
+});
+
 /** 注册表：后续内容 Sprint 只需 push 新的 processor 即可扩展每日逻辑 */
 export const DAY_PROCESSORS: DayProcessor[] = [
   arrivalsProcessor,
@@ -179,6 +186,7 @@ export const DAY_PROCESSORS: DayProcessor[] = [
   advanceCertificatesProcessor,
   achievementProcessor,
   storyDirectorProcessor,
+  insightCleanupProcessor,
   playerUpdateProcessor,
 ];
 

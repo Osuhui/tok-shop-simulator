@@ -1,6 +1,7 @@
 import React from 'react';
 import { useGameStore } from '../../stores/gameStore';
 import { getMissingCerts } from '../../game/systems/OpeningSystem';
+import { getUnrepliedReviews } from '../../game/systems/CustomerInteractionSystem';
 import { audioManager } from '../../utils/audio';
 import { Tooltip } from '../ui/Tooltip';
 import { NAV_GLOSSARY } from '../../game/data/glossary';
@@ -26,6 +27,8 @@ const navItems: NavItem[] = [
   { id: 'employees', icon: '🧑‍💼', label: '员工', panel: 'employees' },
   { id: 'loans', icon: '💳', label: '贷款', panel: 'loans' },
   { id: 'marketing', icon: '📣', label: '营销', panel: 'marketing' },
+  { id: 'marketResearch', icon: '🔬', label: '研究', panel: 'marketResearch' },
+  { id: 'customerInteraction', icon: '💬', label: '客服', panel: 'customerInteraction' },
   { id: 'carrier', icon: '🚚', label: '承运商', panel: 'carrier' },
   { id: 'save', icon: '💾', label: '存档', panel: 'save' },
   { id: 'achievements', icon: '🏆', label: '成就', panel: 'achievements' },
@@ -41,12 +44,14 @@ export const BottomNav: React.FC = () => {
   const pendingCount = orders.filter(o => o.status === 'pending').length;
   const unlistedCount = inventory.filter(i => i.quantity > 0 && !(i.isListed ?? false)).length;
   const missingCertsCount = getMissingCerts(useGameStore.getState()).length;
+  const unrepliedReviewsCount = getUnrepliedReviews(useGameStore.getState());
 
   const badges: Record<string, { count: number; color: string } | undefined> = {
     orders: pendingCount > 0 ? { count: pendingCount, color: 'bg-red-500' } : undefined,
     logistics: pendingCount > 0 ? { count: pendingCount, color: 'bg-amber-500' } : undefined,
     listing: unlistedCount > 0 ? { count: unlistedCount, color: 'bg-sky-500' } : undefined,
     compliance: missingCertsCount > 0 ? { count: missingCertsCount, color: 'bg-rose-500' } : undefined,
+    customerInteraction: unrepliedReviewsCount > 0 ? { count: unrepliedReviewsCount, color: 'bg-purple-500' } : undefined,
   };
 
   // 缺证时办证入口脉冲高亮（新手向导：把第一要务顶到眼前）

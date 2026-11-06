@@ -7,6 +7,7 @@ import { getTaxRule } from '../data/taxRules';
 import { getRegionConfig } from '../data/regions';
 import { round2 } from '../engine/cash';
 import { availableQty } from './InventorySystem';
+import { getReplyConversionBoost } from './CustomerInteractionSystem';
 import type { DayProcessor } from '../engine/DayProcessor';
 
 let reviewSeq = 0;
@@ -58,10 +59,14 @@ export function reputationProcessorFn(state: GameState, day: number): GameState 
   if (newReviews.length === 0 && reputationDelta === 0) return state;
 
   // 复购：每条好评有概率带来一张新订单（仅从可售库存里产生，避免超卖）
+  // 回复评价可以提升复购率
   let orders = state.orders;
   const positiveCount = newReviews.filter((r) => r.sentiment === 'positive').length;
+  const replyBoost = getReplyConversionBoost(state);
+  const reorderProbability = 0.3 * (1 + replyBoost); // 基础30% + 回复加成
+
   for (let i = 0; i < positiveCount; i++) {
-    if (pseudoRandom(day + i + reorderSeq) < 0.3) {
+    if (pseudoRandom(day + i + reorderSeq) < reorderProbability) {
       const inv = state.inventory.find(
         (it) => (it.isListed ?? false) && availableQty(state, it.productId, it.warehouseType) > 0,
       );

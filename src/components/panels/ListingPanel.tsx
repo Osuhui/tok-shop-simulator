@@ -13,8 +13,11 @@ export const ListingPanel: React.FC<Props> = ({ onClose }) => {
   const inventory = useGameStore(s => s.inventory);
   const certificates = useGameStore(s => s.certificates);
   const checkAndListProduct = useGameStore(s => s.checkAndListProduct);
+  const updateSellingPrice = useGameStore(s => s.updateSellingPrice);
   const [selectedItem, setSelectedItem] = useState<string | null>(null);
   const [title, setTitle] = useState('');
+  const [editingPriceItem, setEditingPriceItem] = useState<string | null>(null);
+  const [newPrice, setNewPrice] = useState<number>(0);
   const [complianceResult, setComplianceResult] = useState<{
     passed: boolean;
     violations: string[];
@@ -70,6 +73,92 @@ export const ListingPanel: React.FC<Props> = ({ onClose }) => {
             🚀 一键开张全部
           </Button>
         </div>
+      )}
+
+      {/* 已上架商品调价区 */}
+      {inStockItems.filter(i => i.isListed).length > 0 && (
+        <div className="rounded-lg border border-emerald-700 bg-emerald-500/10 p-4 mb-4">
+          <h4 className="text-sm font-medium text-emerald-300 mb-3">💰 已上架商品（点击调价）</h4>
+          <div className="grid grid-cols-2 gap-2">
+            {inStockItems.filter(i => i.isListed).map(item => {
+              const product = getProduct(item.productId);
+              const basePrice = product?.basePrice ?? 0;
+              const currentPrice = item.sellingPrice ?? basePrice;
+              const priceDiff = ((currentPrice - basePrice) / basePrice * 100).toFixed(0);
+              const isEditing = editingPriceItem === `${item.productId}-${item.warehouseType}`;
+
+              return (
+                <div
+                  key={`${item.productId}-${item.warehouseType}`}
+                  className="p-3 rounded-lg border border-emerald-800 bg-emerald-900/20"
+                >
+                  <p className="text-sm text-slate-200 font-medium">{product?.name ?? item.productId}</p>
+                  <p className="text-xs text-slate-500 mt-1">
+                    基准价: ${basePrice.toFixed(2)} · 库存: {item.quantity}
+                  </p>
+                  {!isEditing ? (
+                    <button
+                      onClick={() => {
+                        setEditingPriceItem(`${item.productId}-${item.warehouseType}`);
+                        setNewPrice(currentPrice);
+                      }}
+                      className="mt-2 w-full text-left px-2 py-1.5 rounded bg-slate-800/50 hover:bg-slate-800 transition-colors cursor-pointer"
+                    >
+                      <p className="text-sm text-emerald-400 font-bold">
+                        售价: ${currentPrice.toFixed(2)}
+                        {currentPrice > basePrice && (
+                          <span className="text-xs text-amber-400 ml-1">(+{priceDiff}%)</span>
+                        )}
+                        {currentPrice < basePrice && (
+                          <span className="text-xs text-sky-400 ml-1">({priceDiff}%)</span>
+                        )}
+                      </p>
+                      <p className="text-[11px] text-slate-500">点击调整价格</p>
+                    </button>
+                  ) : (
+                    <div className="mt-2 space-y-2">
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={newPrice}
+                        onChange={e => setNewPrice(parseFloat(e.target.value) || 0)}
+                        className="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1 text-sm text-white focus:outline-none focus:border-emerald-500"
+                        autoFocus
+                      />
+                      <div className="flex gap-1">
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            updateSellingPrice(item.productId, item.warehouseType, newPrice);
+                            setEditingPriceItem(null);
+                          }}
+                          className="flex-1"
+                        >
+                          确认
+                        </Button>
+                        <Button
+                          size="sm"
+                          onClick={() => setEditingPriceItem(null)}
+                          className="flex-1"
+                        >
+                          取消
+                        </Button>
+                      </div>
+                      <p className="text-[11px] text-slate-500">
+                        💡 价格高于基准价会降低成交率，低于基准价会提升成交率
+                      </p>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* 促销管理区 */}
+      {inStockItems.filter(i => i.isListed).length > 0 && (
+        <PromotionSection listedItems={inStockItems.filter(i => i.isListed)} />
       )}
 
       {inStockItems.length === 0 ? (
@@ -166,5 +255,152 @@ export const ListingPanel: React.FC<Props> = ({ onClose }) => {
         </div>
       )}
     </Panel>
+  );
+};
+
+// 促销管理子组件
+const PromotionSection: React.FC<{ listedItems: any[] }> = ({ listedItems }) => {
+  const promotions = useGameStore(s => s.promotions);
+  const startPromotion = useGameStore(s => s.startPromotion);
+  const stopPromotion = useGameStore(s => s.stopPromotion);
+  const currentDay = useGameStore(s => s.player.day);
+  const shopLevel = useGameStore(s => s.player.shopLevel);
+  const [selectedPromoItem, setSelectedPromoItem] = useState<string | null>(null);
+  const [discount, setDiscount] = useState<number>(20);
+  const [duration, setDuration] = useState<number>(7);
+
+  const activePromos = promotions.filter(
+    p => currentDay >= p.startedDay && currentDay < p.startedDay + p.durationDays
+  );
+
+  const handleStartPromo = (productId: string, warehouseType: 'self' | 'overseas') => {
+    const result = startPromotion(productId, warehouseType, discount, duration);
+    if (result.success) {
+      setSelectedPromoItem(null);
+    }
+  };
+
+  if (shopLevel < 2) {
+    return (
+      <div className="rounded-lg border border-slate-700 bg-slate-800/30 p-4 mb-4">
+        <p className="text-sm text-slate-500">🔒 促销功能需要店铺等级 Lv.2 解锁</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="rounded-lg border border-orange-700 bg-orange-500/10 p-4 mb-4">
+      <h4 className="text-sm font-medium text-orange-300 mb-3">🔥 促销活动管理</h4>
+
+      {/* 活跃促销列表 */}
+      {activePromos.length > 0 && (
+        <div className="mb-4 space-y-2">
+          <p className="text-xs text-slate-400 font-medium">进行中的促销：</p>
+          {activePromos.map(promo => {
+            const product = getProduct(promo.productId);
+            const daysLeft = promo.startedDay + promo.durationDays - currentDay;
+            return (
+              <div key={promo.id} className="flex items-center justify-between p-2 rounded bg-orange-900/20 border border-orange-800">
+                <div>
+                  <p className="text-sm text-orange-200 font-medium">{product?.name ?? promo.productId}</p>
+                  <p className="text-xs text-slate-400">
+                    {promo.discountPercent}% 折扣 · 剩余 {daysLeft} 天 · 每日费用 ${promo.costPerDay}
+                  </p>
+                </div>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  onClick={() => stopPromotion(promo.id)}
+                >
+                  终止
+                </Button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* 启动新促销 */}
+      <div>
+        <p className="text-xs text-slate-400 font-medium mb-2">为商品启动促销：</p>
+        {!selectedPromoItem ? (
+          <div className="grid grid-cols-2 gap-2">
+            {listedItems.filter(item => !activePromos.some(p => p.productId === item.productId && p.warehouseType === item.warehouseType)).map(item => {
+              const product = getProduct(item.productId);
+              return (
+                <button
+                  key={`${item.productId}-${item.warehouseType}`}
+                  onClick={() => setSelectedPromoItem(`${item.productId}-${item.warehouseType}`)}
+                  className="p-2 rounded border border-slate-700 bg-slate-800/50 hover:border-orange-500 hover:bg-slate-800 transition-colors cursor-pointer text-left"
+                >
+                  <p className="text-xs text-slate-200">{product?.name ?? item.productId}</p>
+                  <p className="text-[11px] text-slate-500">库存: {item.quantity}</p>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="space-y-3 p-3 rounded bg-slate-800/50 border border-slate-700">
+            <div className="flex items-center justify-between">
+              <p className="text-sm text-slate-200">
+                {getProduct(selectedPromoItem.split('-')[0])?.name ?? selectedPromoItem.split('-')[0]}
+              </p>
+              <button
+                onClick={() => setSelectedPromoItem(null)}
+                className="text-xs text-slate-500 hover:text-slate-300 cursor-pointer"
+              >
+                取消
+              </button>
+            </div>
+            <div>
+              <label className="text-xs text-slate-400 block mb-1">折扣力度: {discount}%</label>
+              <input
+                type="range"
+                min="5"
+                max="50"
+                step="5"
+                value={discount}
+                onChange={e => setDiscount(parseInt(e.target.value))}
+                className="w-full"
+              />
+              <div className="flex justify-between text-[10px] text-slate-500 mt-1">
+                <span>5%</span>
+                <span>50%</span>
+              </div>
+            </div>
+            <div>
+              <label className="text-xs text-slate-400 block mb-1">持续时间: {duration} 天</label>
+              <input
+                type="range"
+                min="1"
+                max="14"
+                step="1"
+                value={duration}
+                onChange={e => setDuration(parseInt(e.target.value))}
+                className="w-full"
+              />
+              <div className="flex justify-between text-[10px] text-slate-500 mt-1">
+                <span>1天</span>
+                <span>14天</span>
+              </div>
+            </div>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => {
+                const [productId, warehouseType] = selectedPromoItem.split('-');
+                handleStartPromo(productId, warehouseType as 'self' | 'overseas');
+              }}
+              className="w-full"
+            >
+              启动促销
+            </Button>
+            <p className="text-[11px] text-slate-500">
+              💡 促销期间商品售价降低，但成交量会提升。平台收取每日推广费。
+            </p>
+          </div>
+        )}
+      </div>
+    </div>
   );
 };

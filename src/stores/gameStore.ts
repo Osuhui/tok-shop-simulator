@@ -18,6 +18,7 @@ import type {
   LoanType,
   EmployeeRole,
   CampaignType,
+  Promotion,
   CarrierId,
   GameCommand,
   CashEntry,
@@ -25,6 +26,8 @@ import type {
 import { INITIAL_PLAYER_STATE } from '../game/types';
 import { GameLoop } from '../game/engine/GameLoop';
 import { SourcingSystem, purchaseDiscount } from '../game/systems/SourcingSystem';
+import { getActiveBuffMults, conductResearch as conductResearchFn } from '../game/systems/MarketResearchSystem';
+import { replyToReview } from '../game/systems/CustomerInteractionSystem';
 import { ListingSystem } from '../game/systems/ListingSystem';
 import { AffiliateSystem } from '../game/systems/AffiliateSystem';
 import { ship as shipFulfillment } from '../game/systems/Fulfillment';
@@ -82,6 +85,7 @@ interface GameStore extends GameState {
 
   // 上架 & 合规
   checkAndListProduct: (productId: string, title: string) => { passed: boolean; violations: string[]; penaltyLevel: string };
+  updateSellingPrice: (productId: string, warehouseType: 'self' | 'overseas', newPrice: number) => void;
 
   // 达人合作
   initiateAffiliate: (influencerId: string, productId: string, commission: number) => { success: boolean; message: string; ordersCount: number };
@@ -112,6 +116,16 @@ interface GameStore extends GameState {
 
   // 营销
   startCampaign: (type: CampaignType, spend: number) => { success: boolean; message: string };
+
+  // 促销（Phase 2-2）
+  startPromotion: (productId: string, warehouseType: 'self' | 'overseas', discountPercent: number, durationDays: number) => { success: boolean; message: string };
+  stopPromotion: (promotionId: string) => void;
+
+  // 选品研究（Phase 2-3）
+  conductResearch: (type: 'trend_forecast' | 'competitor_analysis' | 'customer_preference') => { success: boolean; message: string };
+
+  // 客户互动（Phase 2-4）
+  replyReview: (reviewId: string, replyType: import('../game/types').ReplyOptionType) => { success: boolean; message: string };
 
   // 物流承运商
   selectCarrier: (carrierId: CarrierId) => void;
@@ -214,6 +228,9 @@ function generateInitialState(opts: NewGameOptions = {}): GameState {
     employees: createInitialEmployees(),
     tax: createInitialTax(),
     campaigns: [],
+    promotions: [],
+    marketInsights: [],
+    insightBuffs: [],
     loans,
     reviews: [],
     carrierId: 'rabbit',
@@ -382,7 +399,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       warehouseType,
       store.player.currentRegion,
       store.player.day,
-      purchaseDiscount(store),
+      purchaseDiscount(store) * getActiveBuffMults(store).sourcingCostMult,
     );
 
     if (!result.success) return { success: false, error: result.error };
@@ -463,6 +480,20 @@ export const useGameStore = create<GameStore>((set, get) => ({
       violations: result.violations,
       penaltyLevel: result.penaltyLevel,
     };
+  },
+
+  // === 调价 ===
+  updateSellingPrice: (productId: string, warehouseType: 'self' | 'overseas', newPrice: number) => {
+    const store = get();
+    const inventory = store.inventory.map(i =>
+      i.productId === productId && i.warehouseType === warehouseType
+        ? { ...i, sellingPrice: newPrice }
+        : i
+    );
+    set({ inventory });
+    const product = getProduct(productId);
+    const productName = product?.name ?? productId;
+    get().addNotification('调价成功', `${productName} 售价已调整为 $${newPrice.toFixed(2)}`, 'success');
   },
 
   // === 达人合作 ===
@@ -646,6 +677,105 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set({ campaigns: next.campaigns, player: next.player, cashLedger: next.cashLedger });
     get().addNotification('营销活动', `已启动${type === 'ads' ? '投流广告' : type === 'social' ? '社媒推广' : 'SEO 优化'}，投入 $${spend}`, 'success');
     return { success: true, message: `已投入 $${spend}` };
+  },
+
+  // === 促销（Phase 2-2）===
+  startPromotion: (productId, warehouseType, discountPercent, durationDays) => {
+    const store = get();
+    if (store.gamePhase !== 'playing') return { success: false, message: '当前不可操作' };
+    // 等级解锁：Lv2 才能使用促销功能
+    if (store.player.shopLevel < 2) return { success: false, message: '店铺等级不足（需要 Lv.2）' };
+    // 验证折扣范围
+    if (discountPercent < 5 || discountPercent > 50) return { success: false, message: '折扣必须在 5%-50% 之间' };
+    // 验证持续时间
+    if (durationDays < 1 || durationDays > 14) return { success: false, message: '持续时间必须在 1-14 天之间' };
+    // 检查是否已有该商品的活跃促销
+    const existingPromo = store.promotions.find(
+      p => p.productId === productId &&
+           p.warehouseType === warehouseType &&
+           store.player.day >= p.startedDay &&
+           store.player.day < p.startedDay + p.durationDays
+    );
+    if (existingPromo) return { success: false, message: '该商品已有活跃促销' };
+
+    // 计算每日费用（基于折扣力度和商品价值）
+    const product = getProduct(productId);
+    const inventoryItem = store.inventory.find(i => i.productId === productId && i.warehouseType === warehouseType);
+    if (!product || !inventoryItem) return { success: false, message: '商品或库存不存在' };
+
+    const basePrice = inventoryItem.sellingPrice ?? product.basePrice;
+    const costPerDay = Math.round(basePrice * (discountPercent / 100) * 0.5); // 平台收取折扣金额的 50% 作为推广费
+
+    const promotion: Promotion = {
+      id: `promo-${Date.now()}`,
+      productId,
+      warehouseType,
+      discountPercent,
+      startedDay: store.player.day,
+      durationDays,
+      costPerDay,
+    };
+
+    set({ promotions: [...store.promotions, promotion] });
+    const productName = product.name ?? productId;
+    get().addNotification('促销启动', `${productName} 已开启 ${discountPercent}% 折扣促销，持续 ${durationDays} 天`, 'success');
+    return { success: true, message: `促销已启动，每日费用 $${costPerDay}` };
+  },
+
+  stopPromotion: (promotionId) => {
+    const store = get();
+    const promotion = store.promotions.find(p => p.id === promotionId);
+    if (!promotion) return;
+
+    set({ promotions: store.promotions.filter(p => p.id !== promotionId) });
+    const product = getProduct(promotion.productId);
+    const productName = product?.name ?? promotion.productId;
+    get().addNotification('促销终止', `${productName} 的促销已提前终止`, 'info');
+  },
+
+  // === 选品研究（Phase 2-3）===
+  conductResearch: (type) => {
+    const store = get();
+    if (store.gamePhase !== 'playing') return { success: false, message: '当前不可操作' };
+    // 等级解锁：Lv3 才能使用选品研究
+    if (store.player.shopLevel < 3) return { success: false, message: '店铺等级不足（需要 Lv.3）' };
+
+    const { state: nextState, result } = conductResearchFn(store, type);
+
+    if (result.success) {
+      set({
+        player: nextState.player,
+        cashLedger: nextState.cashLedger,
+        marketInsights: nextState.marketInsights,
+        insightBuffs: nextState.insightBuffs,
+      });
+      get().addNotification('市场研究', result.message, 'success');
+    } else {
+      get().addNotification('市场研究', result.message, 'warning');
+    }
+
+    return result;
+  },
+
+  // === 客户互动（Phase 2-4）===
+  replyReview: (reviewId, replyType) => {
+    const store = get();
+    if (store.gamePhase !== 'playing') return { success: false, message: '当前不可操作' };
+
+    const result = replyToReview(store, reviewId, replyType);
+
+    if (result.success) {
+      set({
+        player: result.state.player,
+        reviews: result.state.reviews,
+        cashLedger: result.state.cashLedger,
+      });
+      get().addNotification('客户互动', '回复成功', 'success');
+    } else {
+      get().addNotification('客户互动', result.error ?? '回复失败', 'warning');
+    }
+
+    return { success: result.success, message: result.error ?? '回复成功' };
   },
 
   // === 物流承运商 ===

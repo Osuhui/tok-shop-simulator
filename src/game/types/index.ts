@@ -387,6 +387,43 @@ export interface MarketingCampaign {
 }
 
 // ============================================================
+// 促销（Phase 2-2）
+// ============================================================
+export interface Promotion {
+  id: string;
+  productId: string;
+  warehouseType: WarehouseType;
+  discountPercent: number;  // 0-100，如 20 表示打 8 折
+  startedDay: number;
+  durationDays: number;
+  costPerDay: number;       // 促销期间的平台费用/天
+}
+
+// ============================================================
+// 选品研究（Phase 2-3）
+// ============================================================
+export interface MarketInsight {
+  id: string;
+  type: 'trend_forecast' | 'competitor_analysis' | 'customer_preference';
+  discoveredDay: number;
+  expiresDay: number;
+  data: {
+    upcomingHotCategories?: ProductCategory[];  // trend_forecast: 下一季热门品类
+    competitorWeakness?: ProductCategory[];      // competitor_analysis: 竞品薄弱品类
+    customerDemand?: Record<ProductCategory, number>; // customer_preference: 顾客需求强度
+  };
+}
+
+export interface InsightBuff {
+  id: string;
+  type: 'sourcing_discount' | 'traffic_boost' | 'conversion_rate';
+  value: number;  // 增益数值（折扣率/流量加成/转化率提升）
+  startedDay: number;
+  expiresDay: number;
+  source: string; // 来源洞察 ID
+}
+
+// ============================================================
 // 贷款
 // ============================================================
 export type LoanType = 'payday' | 'bank';
@@ -415,9 +452,23 @@ export interface Carrier {
 }
 
 // ============================================================
-// 评价 / 复购
+// 评价 / 复购 / 客户互动
 // ============================================================
 export type ReviewSentiment = 'positive' | 'neutral' | 'negative';
+
+/** 回复选项类型 */
+export type ReplyOptionType =
+  | 'thank_you'       // 感谢（通用）
+  | 'apologize'       // 道歉（差评专用）
+  | 'offer_coupon'    // 提供优惠券（中差评专用，有成本）
+  | 'invite_return';  // 邀请再次光临（好评专用）
+
+/** 回复效果 */
+export interface ReplyEffect {
+  reputationDelta: number;
+  conversionBoost: number; // 复购率提升（0-1）
+  cost: number;            // 回复成本（如优惠券）
+}
 
 export interface Review {
   id: string;
@@ -425,6 +476,12 @@ export interface Review {
   sentiment: ReviewSentiment;
   day: number;
   comment: string;
+  /** 玩家回复 */
+  reply?: string;
+  /** 回复类型 */
+  replyType?: ReplyOptionType;
+  /** 回复日期 */
+  repliedAt?: number;
 }
 
 // ============================================================
@@ -570,6 +627,9 @@ export interface GameState {
   employees: Employee[];                    // 员工
   tax: PlayerTaxState;                      // 税务状态
   campaigns: MarketingCampaign[];           // 营销活动
+  promotions: Promotion[];                  // 促销活动（Phase 2-2）
+  marketInsights: MarketInsight[];          // 市场研究结果（Phase 2-3）
+  insightBuffs: InsightBuff[];              // 洞察增益效果（Phase 2-3）
   loans: Loan[];                            // 贷款
   reviews: Review[];                        // 评价 / 复购
   carrierId: CarrierId;                     // 当前物流承运商

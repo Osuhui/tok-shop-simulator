@@ -18,6 +18,7 @@ import { availableQty } from './InventorySystem';
 import { addCash, ledgerForDay, summarizeLedger, round2 } from '../engine/cash';
 import { getTaxRule } from '../data/taxRules';
 import { getActiveRuleMults } from '../engine/StoryDirector';
+import { getActiveBuffMults } from './MarketResearchSystem';
 
 export interface DailyFinanceReport {
   day: number;
@@ -146,6 +147,15 @@ export const FinanceSystem = {
     const operatingCost = Math.round(baseOperatingCost * costMult.operating);
     next = addCash(next, -operatingCost, 'operating', { day });
 
+    // 促销费用（Phase 2-2）：活跃促销的每日平台费
+    const activePromotions = (next.promotions ?? []).filter(
+      p => day >= p.startedDay && day < p.startedDay + p.durationDays
+    );
+    const promotionCost = activePromotions.reduce((sum, p) => sum + p.costPerDay, 0);
+    if (promotionCost > 0) {
+      next = addCash(next, -promotionCost, 'marketing', { label: '促销费用', day });
+    }
+
     const summary = summarizeLedger(ledgerForDay(next, day));
     return {
       state: next,
@@ -164,15 +174,20 @@ export const FinanceSystem = {
     // 店铺等级增益：高等级带来品牌势能，自然流量随等级提升（让"升级"成为正向投资而非现金黑洞）
     const levelBoost = 1 + 0.06 * (state.player.shopLevel - 1);
     // 剧情规则效果：traffic_mult（附录 C.2.2）
-    const { trafficMult } = getActiveRuleMults(state);
-    const traffic = Math.floor(
+    const { trafficMult: storyTrafficMult } = getActiveRuleMults(state);
+    // 选品研究增益：traffic_boost（Phase 2-3）
+    const { trafficMult, conversionMult } = getActiveBuffMults(state);
+    const baseTraffic = Math.floor(
       (region.dailyOrganicTraffic + Math.floor(state.player.reputation / 20)) *
         pressure *
         opsBoost *
         seasonForDay(state.player.day).demandMultiplier *
         levelBoost *
+        storyTrafficMult *
         trafficMult,
     );
+    // 转化率增益：额外生成订单
+    const traffic = Math.floor(baseTraffic * conversionMult);
 
     // 只有"已上架 + 有可售余量"的库存才能承接新订单（ADR-1）
     const availableProducts = state.inventory.filter(
@@ -195,13 +210,58 @@ export const FinanceSystem = {
 
       // 使用库存商品的售价（上架时设定），而非随机区域价格
       // 若未设定售价（旧存档），回退到区域价格带
-      const unitPrice = invItem.sellingPrice ?? (
+      let unitPrice = invItem.sellingPrice ?? (
         invItem.warehouseType === 'overseas'
           ? region.customerPriceRange[1] * (0.8 + Math.random() * 0.2)
           : region.customerPriceRange[0] + Math.random() * (region.customerPriceRange[1] - region.customerPriceRange[0])
       );
 
-      const totalAmount = round2(unitPrice * actualQty);
+      // 促销系统（Phase 2-2）：检查该商品是否有活跃促销
+      const activePromo = (state.promotions ?? []).find(
+        p => p.productId === invItem.productId &&
+             p.warehouseType === invItem.warehouseType &&
+             day >= p.startedDay &&
+             day < p.startedDay + p.durationDays
+      );
+
+      let finalUnitPrice = unitPrice;
+      if (activePromo) {
+        // 应用折扣
+        finalUnitPrice = round2(unitPrice * (1 - activePromo.discountPercent / 100));
+        // 促销商品有更高的成交概率（折扣吸引顾客）
+        // 20% 折扣 → 1.5x 成交率，50% 折扣 → 3x 成交率
+        const boostFactor = 1 + (activePromo.discountPercent / 100) * 2;
+        // 通过生成多个"虚拟流量"来模拟 boosted 成交率
+        const extraOrders = Math.floor(boostFactor - 1);
+        for (let j = 0; j < extraOrders; j++) {
+          if (Math.random() < 0.7) { // 70% 概率额外成交
+            const extraQty = Math.min(1, availableQty(state, invItem.productId, invItem.warehouseType));
+            if (extraQty > 0) {
+              const extraTotal = round2(finalUnitPrice * extraQty);
+              orders.push({
+                orderId: `ORG-PROMO-${day}-${i}-${j}`,
+                productId: invItem.productId,
+                productName: getProduct(invItem.productId)?.name ?? invItem.productId,
+                quantity: extraQty,
+                unitPrice: round2(finalUnitPrice),
+                totalAmount: extraTotal,
+                taxAmount: round2(extraTotal * taxRate),
+                shippingCost: 0,
+                platformFeeRate: region.platformFeeRate,
+                status: 'pending',
+                shippingType: invItem.warehouseType,
+                region: state.player.currentRegion,
+                createdAt: day,
+                deadline: day + 2,
+                isCOD: region.supportsCOD,
+                expectedPaymentDay: day + region.paymentCycle + region.logisticsSpeed,
+              });
+            }
+          }
+        }
+      }
+
+      const totalAmount = round2(finalUnitPrice * actualQty);
       const isCOD = region.supportsCOD;
 
       orders.push({
@@ -209,7 +269,7 @@ export const FinanceSystem = {
         productId: invItem.productId,
         productName: getProduct(invItem.productId)?.name ?? invItem.productId,
         quantity: actualQty,
-        unitPrice: round2(unitPrice),
+        unitPrice: round2(finalUnitPrice),
         totalAmount,
         taxAmount: round2(totalAmount * taxRate),
         shippingCost: 0,
