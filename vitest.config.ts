@@ -9,11 +9,12 @@ export default defineConfig({
     },
   },
   test: {
-    environment: 'node',
+    environment: 'jsdom',
     globals: true,
     include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
     // 无头经济模拟要跑几十局，默认 5s 不够；CI 机器更慢，留足余量
     testTimeout: 30000,
     hookTimeout: 30000,
+    setupFiles: ['./src/test/setup.ts'],
   },
 });

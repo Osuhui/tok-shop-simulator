@@ -167,8 +167,16 @@ const insightCleanupProcessor: DayProcessor = (ctx) => ({
   state: cleanupExpiredInsights(ctx.state),
 });
 
-/** 注册表：后续内容 Sprint 只需 push 新的 processor 即可扩展每日逻辑 */
-export const DAY_PROCESSORS: DayProcessor[] = [
+/** 处理器分组配置 */
+interface ProcessorGroup {
+  name: string;
+  processors: DayProcessor[];
+  /** 执行频率：1=每帧，N=每N帧执行一次 */
+  frequency: number;
+}
+
+/** 核心处理器组：每帧必须执行（影响订单、财务、玩家状态、每日逻辑） */
+const CORE_PROCESSORS: DayProcessor[] = [
   arrivalsProcessor,
   orderStatusProcessor,
   overdueProcessor,
@@ -181,13 +189,59 @@ export const DAY_PROCESSORS: DayProcessor[] = [
   reputationProcessor,
   employeeProcessor,
   marketingProcessor,
-  sourcingProcessor,
   loanProcessor,
   advanceCertificatesProcessor,
-  achievementProcessor,
   storyDirectorProcessor,
-  insightCleanupProcessor,
-  playerUpdateProcessor,
+];
+
+/** 扩展处理器组：每3帧执行（低频检测类） */
+const EXTENDED_PROCESSORS: DayProcessor[] = [
+  sourcingProcessor,      // 采购趋势（每周更新即可）
+  achievementProcessor,   // 成就检测（每3天检查一次）
+  insightCleanupProcessor, // 洞察清理（每3天清理一次）
+];
+
+/** 处理器分组配置 */
+const PROCESSOR_GROUPS: ProcessorGroup[] = [
+  { name: 'core', processors: CORE_PROCESSORS, frequency: 1 },
+  { name: 'extended', processors: EXTENDED_PROCESSORS, frequency: 3 },
+];
+
+/** 性能监控数据 */
+export interface ProcessorPerformance {
+  groupName: string;
+  executionTime: number;
+  lastExecutedDay: number;
+  totalExecutions: number;
+}
+
+/** 性能监控状态 */
+let performanceMonitor: Map<string, ProcessorPerformance> = new Map();
+let enablePerformanceMonitoring = false;
+
+/** 启用/禁用性能监控 */
+export function setPerformanceMonitoring(enabled: boolean): void {
+  enablePerformanceMonitoring = enabled;
+  if (!enabled) {
+    performanceMonitor.clear();
+  }
+}
+
+/** 获取性能监控数据 */
+export function getPerformanceData(): ProcessorPerformance[] {
+  return Array.from(performanceMonitor.values());
+}
+
+/** 重置性能监控数据 */
+export function resetPerformanceData(): void {
+  performanceMonitor.clear();
+}
+
+/** 注册表：后续内容 Sprint 只需 push 新的 processor 即可扩展每日逻辑 */
+export const DAY_PROCESSORS: DayProcessor[] = [
+  ...CORE_PROCESSORS,
+  ...EXTENDED_PROCESSORS,
+  playerUpdateProcessor, // 必须在最后
 ];
 
 /** 运行一整天，返回推进后的 DayContext（state 已含当日全部变更，newOrders 尚未并入 orders） */
@@ -205,7 +259,49 @@ export function runDay(state: GameState, day: number): DayContext {
     todayOrdersCount: 0,
     auditTriggered: false,
   };
-  return DAY_PROCESSORS.reduce((c, p) => p(c, day), ctx);
+
+  // 按分组执行处理器，根据频率决定是否执行
+  let result = ctx;
+  for (const group of PROCESSOR_GROUPS) {
+    // 检查是否应该执行此分组（根据频率）
+    if (day % group.frequency !== 0) {
+      continue;
+    }
+
+    const startTime = enablePerformanceMonitoring ? performance.now() : 0;
+
+    // 执行分组内的所有处理器
+    result = group.processors.reduce((c, p) => p(c, day), result);
+
+    // 记录性能数据
+    if (enablePerformanceMonitoring) {
+      const executionTime = performance.now() - startTime;
+      const existing = performanceMonitor.get(group.name);
+      performanceMonitor.set(group.name, {
+        groupName: group.name,
+        executionTime,
+        lastExecutedDay: day,
+        totalExecutions: (existing?.totalExecutions ?? 0) + 1,
+      });
+    }
+  }
+
+  // playerUpdateProcessor 必须每帧执行（在最後）
+  const playerStartTime = enablePerformanceMonitoring ? performance.now() : 0;
+  result = playerUpdateProcessor(result, day);
+  
+  if (enablePerformanceMonitoring) {
+    const executionTime = performance.now() - playerStartTime;
+    const existing = performanceMonitor.get('playerUpdate');
+    performanceMonitor.set('playerUpdate', {
+      groupName: 'playerUpdate',
+      executionTime,
+      lastExecutedDay: day,
+      totalExecutions: (existing?.totalExecutions ?? 0) + 1,
+    });
+  }
+
+  return result;
 }
 
 function clamp(v: number, min: number, max: number): number {

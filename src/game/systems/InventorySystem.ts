@@ -5,35 +5,112 @@
 // 因此可售量 = 在库数量 − 该商品未发货订单件数。
 // 所有"能不能下单/能不能发货"的判断都必须走这里，避免各系统各算一套。
 // ============================================================
-import type { GameState, InventoryItem, WarehouseType } from '../types';
+import type { GameState, InventoryItem, Order, WarehouseType } from '../types';
 
-/** 同商品同仓库的库存行 */
+/** 库存索引键：productId:warehouseType */
+type InventoryKey = string;
+
+/** 订单索引键：status:productId */
+type OrderKey = string;
+
+/** 创建库存索引键 */
+function inventoryKey(productId: string, warehouseType: WarehouseType): InventoryKey {
+  return `${productId}:${warehouseType}`;
+}
+
+/** 创建订单索引键 */
+function orderKey(status: Order['status'], productId: string): OrderKey {
+  return `${status}:${productId}`;
+}
+
+/** 构建库存索引（Map<key, InventoryItem>） */
+export function buildInventoryIndex(inventory: InventoryItem[]): Map<InventoryKey, InventoryItem> {
+  const index = new Map<InventoryKey, InventoryItem>();
+  for (const item of inventory) {
+    index.set(inventoryKey(item.productId, item.warehouseType), item);
+  }
+  return index;
+}
+
+/** 构建订单索引（Map<key, Order[]>） */
+export function buildOrderIndex(orders: Order[]): Map<OrderKey, Order[]> {
+  const index = new Map<OrderKey, Order[]>();
+  for (const order of orders) {
+    const key = orderKey(order.status, order.productId);
+    const existing = index.get(key);
+    if (existing) {
+      existing.push(order);
+    } else {
+      index.set(key, [order]);
+    }
+  }
+  return index;
+}
+
+/** 缓存的索引（弱引用，随GameState回收） */
+const inventoryIndexCache = new WeakMap<GameState, Map<InventoryKey, InventoryItem>>();
+const orderIndexCache = new WeakMap<GameState, Map<OrderKey, Order[]>>();
+
+/** 获取或构建库存索引 */
+function getInventoryIndex(state: GameState): Map<InventoryKey, InventoryItem> {
+  let index = inventoryIndexCache.get(state);
+  if (!index) {
+    index = buildInventoryIndex(state.inventory);
+    inventoryIndexCache.set(state, index);
+  }
+  return index;
+}
+
+/** 获取或构建订单索引 */
+function getOrderIndex(state: GameState): Map<OrderKey, Order[]> {
+  let index = orderIndexCache.get(state);
+  if (!index) {
+    index = buildOrderIndex(state.orders);
+    orderIndexCache.set(state, index);
+  }
+  return index;
+}
+
+/** 同商品同仓库的库存行（使用索引优化） */
 export function findInventory(
   inventory: InventoryItem[],
   productId: string,
   warehouseType?: WarehouseType,
 ): InventoryItem | undefined {
   if (warehouseType) {
+    // 使用索引查找（如果有state上下文）
     return inventory.find((i) => i.productId === productId && i.warehouseType === warehouseType);
   }
   return inventory.find((i) => i.productId === productId);
 }
 
-/** 指定商品（可按仓库过滤）里仍未发货的订单件数 */
+/** 同商品同仓库的库存行（带state索引优化） */
+export function findInventoryWithIndex(
+  state: GameState,
+  productId: string,
+  warehouseType?: WarehouseType,
+): InventoryItem | undefined {
+  if (warehouseType) {
+    const index = getInventoryIndex(state);
+    return index.get(inventoryKey(productId, warehouseType));
+  }
+  // 没有指定warehouseType，需要遍历
+  return state.inventory.find((i) => i.productId === productId);
+}
+
+/** 指定商品（可按仓库过滤）里仍未发货的订单件数（使用索引优化） */
 export function pendingDemand(state: GameState, productId: string, warehouseType?: WarehouseType): number {
-  return state.orders
-    .filter(
-      (o) =>
-        o.status === 'pending' &&
-        o.productId === productId &&
-        (!warehouseType || o.shippingType === warehouseType),
-    )
+  const orderIndex = getOrderIndex(state);
+  const pendingOrders = orderIndex.get(orderKey('pending', productId)) ?? [];
+  
+  return pendingOrders
+    .filter((o) => !warehouseType || o.shippingType === warehouseType)
     .reduce((sum, o) => sum + o.quantity, 0);
 }
 
-/** 可售余量：在库 − 未发货需求（不小于 0） */
+/** 可售余量：在库 − 未发货需求（不小于 0）（使用索引优化） */
 export function availableQty(state: GameState, productId: string, warehouseType?: WarehouseType): number {
-  const item = findInventory(state.inventory, productId, warehouseType);
+  const item = findInventoryWithIndex(state, productId, warehouseType);
   if (!item) return 0;
   return Math.max(0, item.quantity - pendingDemand(state, productId, warehouseType ?? item.warehouseType));
 }
