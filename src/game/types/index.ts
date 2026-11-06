@@ -39,6 +39,18 @@ export type EffectTarget =
   | 'order'
   | 'unlock';
 
+/** 关系方 ID */
+export type RelationId = 'supplier' | 'platform' | 'buyers' | 'rivals' | 'inner';
+
+/** 规则效果类型（剧情节点通过 rule 命令修改经济规则） */
+export type RuleEffect =
+  | { kind: 'supply_block'; days: number }
+  | { kind: 'cost_mult'; key: 'sourcing' | 'shipping' | 'operating'; mult: number; days: number }
+  | { kind: 'traffic_mult'; mult: number; days: number }
+  | { kind: 'event_prob_mult'; chainId: string; mult: number; days: number }
+  | { kind: 'audit_risk'; delta: number }
+  | { kind: 'action_lock'; scope: 'affiliate' | 'marketing'; days: number };
+
 /** 游戏指令:统一效果总线,支持状态修改与剧情/系统触发(由 EffectBus 分发) */
 export type GameCommand =
   | { type: 'gold'; value: number; target?: string; description?: string }
@@ -47,7 +59,11 @@ export type GameCommand =
   | { type: 'inventory'; target: string; value: number; description?: string }
   | { type: 'grantCertificate'; certId: string; description?: string }
   | { type: 'applyCertificate'; certId: CertId; description?: string } // 剧情链"一键申请办证"：store 层经 applyCertificate 施加（扣费+进入办理中+防重）
-  | { type: 'sendMessage'; from: string; title: string; body: string; description?: string };
+  | { type: 'sendMessage'; from: string; title: string; body: string; description?: string }
+  // 故事线新增指令（附录 C.2.2）
+  | { type: 'flag'; id: string; value?: boolean; description?: string }
+  | { type: 'rule'; rule: RuleEffect; description?: string }
+  | { type: 'relation'; target: RelationId; delta: number; tag?: string; description?: string };
 
 /** 游戏速度 */
 export type GameSpeed = 'pause' | '1x' | '2x' | '4x' | '8x';
@@ -122,6 +138,8 @@ export interface InventoryItem {
   isListed?: boolean;
   /** 上架时使用的标题（用于展示） */
   listedTitle?: string;
+  /** 售价（上架时设定，影响自然流量订单的成交价） */
+  sellingPrice?: number;
 }
 
 // ============================================================
@@ -489,6 +507,44 @@ export interface MetricHistory {
 }
 
 // ============================================================
+// 故事线系统（附录 C.2）
+// ============================================================
+
+/** 剧情日志条目：记录玩家的每个重要选择 */
+export interface StoryLogEntry {
+  day: number;
+  nodeId: string;
+  choiceId: string;
+  act: 1 | 2 | 3;
+  snapshot: { netWorth: number; reputation: number; gold: number };
+}
+
+/** 关系状态：信任值 + 标签 */
+export interface RelationState {
+  trust: number;
+  tags: string[];
+}
+
+/** 契约：融资/独家/出售等不可逆结果 */
+export interface Pact {
+  kind: 'investor' | 'exclusive' | 'sold';
+  share?: number;
+  sinceDay: number;
+  note: string;
+}
+
+/** 激活中的规则效果（带过期天数） */
+export type ActiveRule = RuleEffect & { untilDay: number };
+
+/** 预告（foreshadowing）：提前告知玩家即将发生的事件 */
+export interface StoryPreview {
+  nodeId: string;
+  title: string;
+  hint: string;
+  triggerDay: number;
+}
+
+// ============================================================
 // 全局游戏状态
 // ============================================================
 
@@ -530,6 +586,13 @@ export interface GameState {
   metricsHistory?: MetricHistory;        // 经营指标历史（净资产/营收/支出/订单，按日滚动，供数据看板可视化）
   cashLedger: CashEntry[];               // 近几日的现金流水（报表与对账的唯一来源）
   cashTotal: number;                     // 历史累计现金变动（与流水并行，用于全周期对账）
+  // 故事线字段（附录 C.2.1）
+  storyFlags: Record<string, boolean>;   // 剧情标记：世界观事实
+  storyLog: StoryLogEntry[];             // 剧情日志：结局回顾的唯一来源
+  relations: Record<RelationId, RelationState>;  // 关系账本：5 方 × (信任值 + 标签)
+  pact?: Pact;                           // 契约：融资/独家/出售等不可逆结果
+  activeRules: ActiveRule[];             // 激活中的规则效果（每日清理过期项）
+  upcoming?: StoryPreview;               // 预告：即将发生的剧情节点
 }
 
 // ============================================================

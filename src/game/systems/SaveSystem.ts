@@ -4,23 +4,47 @@
 // 版本策略：读档时先跑 migrate()，把老存档缺失的字段补齐再交给游戏；
 // 不能只 warn 一句就放行（旧实现会让缺字段的档在运行时到处炸）。
 // ============================================================
-import type { GameState, SaveData } from '../types';
+import type { GameState, SaveData, RelationId, RelationState } from '../types';
 import { INITIAL_PLAYER_STATE } from '../types';
 import { get as idbGet, set as idbSet, del as idbDel, keys as idbKeys } from 'idb-keyval';
 import { createInitialAchievements } from './AchievementSystem';
 import { createInitialMetricsHistory } from './MetricsSystem';
 import { createInitialTax } from './TaxSystem';
 import { GOALS } from '../data/goals';
+import { getProduct } from '../data/products';
+import { calculateSellPrice } from '../engine/formulas';
 
 const SAVE_PREFIX = 'tokshop-save-slot-';
-export const CURRENT_VERSION = '2.1.0';
+export const CURRENT_VERSION = '2.2.0';
+
+/** 创建初始关系状态（5 方，信任值 0，无标签） */
+function createInitialRelations(): Record<RelationId, RelationState> {
+  return {
+    supplier: { trust: 0, tags: [] },
+    platform: { trust: 0, tags: [] },
+    buyers: { trust: 0, tags: [] },
+    rivals: { trust: 0, tags: [] },
+    inner: { trust: 0, tags: [] },
+  };
+}
 
 /** 把任意历史版本的存档补齐成当前 GameState（缺什么补什么，绝不覆盖已有值） */
 export function migrateState(raw: GameState): GameState {
+  const playerState = { ...INITIAL_PLAYER_STATE, ...raw.player };
   const state: GameState = {
     ...raw,
-    player: { ...INITIAL_PLAYER_STATE, ...raw.player },
-    inventory: (raw.inventory ?? []).map((i) => ({ ...i, isListed: i.isListed ?? true })),
+    player: playerState,
+    inventory: (raw.inventory ?? []).map((i) => {
+      const migrated = { ...i, isListed: i.isListed ?? true };
+      // 为旧存档补售价：若未设定且已上架，按商品基础价计算
+      if (migrated.sellingPrice === undefined && migrated.isListed) {
+        const product = getProduct(migrated.productId);
+        if (product) {
+          migrated.sellingPrice = calculateSellPrice(product, playerState.currentRegion, playerState.healthScore);
+        }
+      }
+      return migrated;
+    }),
     orders: (raw.orders ?? []).map((o) => ({ ...o, taxAmount: o.taxAmount ?? 0 })),
     notifications: raw.notifications ?? [],
     certificates: raw.certificates ?? [],
@@ -42,6 +66,13 @@ export function migrateState(raw: GameState): GameState {
     competitionPressure: raw.competitionPressure ?? 1,
     hotCategories: raw.hotCategories ?? [],
     season: raw.season ?? 0,
+    // 故事线字段（2.2.0 新增）
+    storyFlags: raw.storyFlags ?? {},
+    storyLog: raw.storyLog ?? [],
+    relations: raw.relations ?? createInitialRelations(),
+    pact: raw.pact,
+    activeRules: raw.activeRules ?? [],
+    upcoming: raw.upcoming,
   };
   return state;
 }

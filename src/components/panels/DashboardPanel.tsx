@@ -39,7 +39,12 @@ export const DashboardPanel: React.FC<Props> = ({ onClose }) => {
   const shippedOrders = orders.filter((o) => o.status === 'shipped' || o.status === 'inTransit').length;
   const region = REGIONS[player.currentRegion];
 
-  const invValue = inventory.reduce((sum, it) => sum + (getProduct(it.productId)?.cost ?? 0) * it.quantity, 0);
+  const invValue = inventory.reduce((sum, it) => {
+    // 使用库存售价（可变现价值），而非成本价
+    const product = getProduct(it.productId);
+    const sellingPrice = it.sellingPrice ?? product?.basePrice ?? 0;
+    return sum + sellingPrice * it.quantity;
+  }, 0);
   const debt = loans.reduce((sum, l) => sum + l.repayAmount, 0);
   const netWorth = Math.round((player.gold + invValue - debt) * 100) / 100;
 

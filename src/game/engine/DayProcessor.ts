@@ -23,6 +23,7 @@ import { loanProcessor } from '../systems/LoanSystem';
 import { sourcingProcessor } from '../systems/SourcingTrendSystem';
 import { achievementProcessor } from '../systems/AchievementSystem';
 import { addCash, ledgerForDay, summarizeLedger, operatingRevenue, round2 } from './cash';
+import { cleanupExpiredRules, updatePreview } from './StoryDirector';
 
 /** 单日推进过程中累积 / 传递的状态 */
 export interface DayContext {
@@ -152,6 +153,13 @@ const playerUpdateProcessor: DayProcessor = (ctx) => {
   };
 };
 
+/** 故事线：清理过期规则、更新预告 */
+const storyDirectorProcessor: DayProcessor = (ctx) => {
+  let state = cleanupExpiredRules(ctx.state);
+  state = updatePreview(state);
+  return { ...ctx, state };
+};
+
 /** 注册表：后续内容 Sprint 只需 push 新的 processor 即可扩展每日逻辑 */
 export const DAY_PROCESSORS: DayProcessor[] = [
   arrivalsProcessor,
@@ -170,6 +178,7 @@ export const DAY_PROCESSORS: DayProcessor[] = [
   loanProcessor,
   advanceCertificatesProcessor,
   achievementProcessor,
+  storyDirectorProcessor,
   playerUpdateProcessor,
 ];
 

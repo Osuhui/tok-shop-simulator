@@ -71,10 +71,20 @@ describe('SaveSystem.migrateState', () => {
   it('老存档缺字段会被补齐，已有值不被覆盖', () => {
     const migrated = migrateState(legacySave());
 
-    expect(CURRENT_VERSION).toBe('2.1.0');
+    expect(CURRENT_VERSION).toBe('2.2.0');
     // 账本字段（2.1.0 新增）
     expect(migrated.cashLedger).toEqual([]);
     expect(migrated.cashTotal).toBe(0);
+    // 故事线字段（2.2.0 新增）
+    expect(migrated.storyFlags).toEqual({});
+    expect(migrated.storyLog).toEqual([]);
+    expect(migrated.relations.supplier).toEqual({ trust: 0, tags: [] });
+    expect(migrated.relations.platform).toEqual({ trust: 0, tags: [] });
+    expect(migrated.relations.buyers).toEqual({ trust: 0, tags: [] });
+    expect(migrated.relations.rivals).toEqual({ trust: 0, tags: [] });
+    expect(migrated.relations.inner).toEqual({ trust: 0, tags: [] });
+    expect(migrated.pact).toBeUndefined();
+    expect(migrated.activeRules).toEqual([]);
     // 缺失的派生字段
     expect(migrated.goal?.shopLevel).toBe(8);
     expect(migrated.metricsHistory).toBeDefined();

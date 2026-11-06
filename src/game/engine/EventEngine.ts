@@ -5,6 +5,7 @@ import type { GameEvent, GameState, EventChoice, GameCommand } from '../types';
 import { isEventAvailable } from './StoryEngine';
 import { getChainEvents } from '../data/storyChains';
 import { getRequiredCertIds } from '../systems/OpeningSystem';
+import { getActiveRuleMults } from './StoryDirector';
 
 /** 事件触发条件是否满足（区域/天数/健康/等级/商品/待处理/稽查风险/身份/冷却） */
 export function eventConditionMet(state: GameState, event: GameEvent): boolean {
@@ -38,10 +39,32 @@ export function eventConditionMet(state: GameState, event: GameEvent): boolean {
 export function tryTriggerEvent(state: GameState, eventPool: GameEvent[]): GameEvent | null {
   const candidates = eventPool.filter((event) => eventConditionMet(state, event));
   if (candidates.length === 0) return null;
+
+  // 剧情规则效果：event_prob_mult（附录 C.2.2）
+  const { eventProbMults } = getActiveRuleMults(state);
+
+  // 加权随机：按 probability 归一化后抽取一个事件
+  // 若事件有 chainId 且存在对应的 event_prob_mult，则应用乘数
+  const totalWeight = candidates.reduce((sum, event) => {
+    let weight = event.triggerCondition.probability;
+    if (event.chainId && eventProbMults[event.chainId]) {
+      weight *= eventProbMults[event.chainId];
+    }
+    return sum + weight;
+  }, 0);
+  if (totalWeight <= 0) return null;
+
+  let roll = Math.random() * totalWeight;
   for (const event of candidates) {
-    if (Math.random() < event.triggerCondition.probability) return event;
+    let weight = event.triggerCondition.probability;
+    if (event.chainId && eventProbMults[event.chainId]) {
+      weight *= eventProbMults[event.chainId];
+    }
+    roll -= weight;
+    if (roll < 0) return event;
   }
-  return null;
+
+  return candidates[candidates.length - 1]; // fallback
 }
 
 /**

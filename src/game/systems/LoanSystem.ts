@@ -38,6 +38,15 @@ export const LOAN_PRODUCTS: Record<LoanType, LoanProduct> = {
 };
 
 let loanSeq = 0;
+
+/** 根据店铺等级计算最大贷款数量限制 */
+function getMaxLoans(shopLevel: number): number {
+  if (shopLevel >= 6) return 5;
+  if (shopLevel >= 4) return 3;
+  if (shopLevel >= 2) return 2;
+  return 1;
+}
+
 export function takeLoan(state: GameState, type: LoanType, day: number): { state: GameState; error?: string } {
   const prod = LOAN_PRODUCTS[type];
   if (state.player.shopLevel < prod.minShopLevel) {
@@ -46,6 +55,13 @@ export function takeLoan(state: GameState, type: LoanType, day: number): { state
   if (state.player.gold < 0 && type === 'bank') {
     return { state, error: '银行审核未通过' };
   }
+  
+  // 贷款数量限制：防止无限借贷
+  const maxLoans = getMaxLoans(state.player.shopLevel);
+  if (state.loans.length >= maxLoans) {
+    return { state, error: `已达贷款上限（Lv.${state.player.shopLevel} 最多 ${maxLoans} 笔贷款）` };
+  }
+  
   const loan: Loan = {
     id: `loan-${day}-${loanSeq++}`,
     type,

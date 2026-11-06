@@ -28,6 +28,7 @@ import { SourcingSystem, purchaseDiscount } from '../game/systems/SourcingSystem
 import { ListingSystem } from '../game/systems/ListingSystem';
 import { AffiliateSystem } from '../game/systems/AffiliateSystem';
 import { ship as shipFulfillment } from '../game/systems/Fulfillment';
+import { calculateSellPrice } from '../game/engine/formulas';
 import { RegionSystem } from '../game/systems/RegionSystem';
 import { getRegionConfig } from '../game/data/regions';
 import { applyUpgrade } from '../game/systems/ShopSystem';
@@ -55,6 +56,8 @@ import { getProduct } from '../game/data/products';
 import { getInfluencer, INFLUENCERS as INFLUENCERS_DATA } from '../game/data/influencers';
 import { EVENTS } from '../game/data/events';
 import { tryTriggerEvent, driveChainEvent, resolveEventChoice } from '../game/engine/EventEngine';
+import { pickStoryNode, recordStoryChoice } from '../game/engine/StoryDirector';
+import { ALL_STORY_NODES } from '../game/data/storyNodes';
 import { applyCommands } from '../game/engine/EffectBus';
 import { runDay } from '../game/engine/DayProcessor';
 import { nextCooldownDay } from '../game/engine/StoryEngine';
@@ -228,6 +231,19 @@ function generateInitialState(opts: NewGameOptions = {}): GameState {
     onboardingRewardClaimed: false,
     cashLedger: startLedger,
     cashTotal: startLedger.reduce((sum, e) => sum + e.amount, 0),
+    // 故事线字段（附录 C.2.1）
+    storyFlags: {},
+    storyLog: [],
+    relations: {
+      supplier: { trust: 0, tags: [] },
+      platform: { trust: 0, tags: [] },
+      buyers: { trust: 0, tags: [] },
+      rivals: { trust: 0, tags: [] },
+      inner: { trust: 0, tags: [] },
+    },
+    pact: undefined,
+    activeRules: [],
+    upcoming: undefined,
   };
 }
 
@@ -270,6 +286,19 @@ function pickGameState(store: GameState): GameState {
     metricsHistory: store.metricsHistory ?? createInitialMetricsHistory(),
     cashLedger: store.cashLedger ?? [],
     cashTotal: store.cashTotal ?? 0,
+    // 故事线字段
+    storyFlags: store.storyFlags ?? {},
+    storyLog: store.storyLog ?? [],
+    relations: store.relations ?? {
+      supplier: { trust: 0, tags: [] },
+      platform: { trust: 0, tags: [] },
+      buyers: { trust: 0, tags: [] },
+      rivals: { trust: 0, tags: [] },
+      inner: { trust: 0, tags: [] },
+    },
+    pact: store.pact,
+    activeRules: store.activeRules ?? [],
+    upcoming: store.upcoming,
   };
 }
 
@@ -341,6 +370,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const store = get();
     const product = getProduct(productId);
     if (!product) return { success: false, error: '商品不存在' };
+    // 等级解锁：Lv5 才能使用海外仓
+    if (warehouseType === 'overseas' && store.player.shopLevel < 5) {
+      return { success: false, error: '店铺等级不足（需要 Lv.5 才能使用海外仓）' };
+    }
 
     const result = SourcingSystem.purchase(
       product,
@@ -417,11 +450,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
       );
     } else {
       // 合规通过：标记为已上架（开张营业），自然流量仅从已上架库存产生
+      const sellingPrice = calculateSellPrice(product, store.player.currentRegion, store.player.healthScore);
       const inventory = store.inventory.map(i =>
-        i.productId === productId ? { ...i, isListed: true, listedTitle: title } : i,
+        i.productId === productId ? { ...i, isListed: true, listedTitle: title, sellingPrice } : i,
       );
       set({ inventory });
-      get().addNotification('上架成功', `商品 "${title}" 已上架，开始接收自然流量订单`, 'success');
+      get().addNotification('上架成功', `商品 "${title}" 已上架（售价 $${sellingPrice}），开始接收自然流量订单`, 'success');
     }
 
     return {
@@ -438,6 +472,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const product = getProduct(productId);
     if (!influencer || !product) return { success: false, message: '达人或商品不存在', ordersCount: 0 };
     if (influencer.status === 'poached') return { success: false, message: `${influencer.name} 已被竞争对手挖角，无法合作`, ordersCount: 0 };
+    // 等级解锁：Lv2 才能使用达人合作
+    if (store.player.shopLevel < 2) return { success: false, message: '店铺等级不足（需要 Lv.2）', ordersCount: 0 };
     // 开业封锁：未开业的店铺不能承接达人合作（达人自带流量但店铺需先能履约）
     if (!isShopOpen(store)) return { success: false, message: '店铺尚未开业，暂不能发起达人合作', ordersCount: 0 };
 
@@ -565,6 +601,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
   hireEmployee: (role) => {
     const store = get();
     if (store.gamePhase !== 'playing') return { success: false, message: '当前不可操作' };
+    // 等级解锁：Lv4 才能雇佣员工
+    if (store.player.shopLevel < 4) return { success: false, message: '店铺等级不足（需要 Lv.4）' };
     const { state: next, error } = hireEmployeeFn(store, role, store.player.day);
     if (error) return { success: false, message: error };
     const cost = Math.round((store.player.gold - next.player.gold) * 100) / 100;
@@ -601,6 +639,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
   startCampaign: (type, spend) => {
     const store = get();
     if (store.gamePhase !== 'playing') return { success: false, message: '当前不可操作' };
+    // 等级解锁：Lv3 才能使用营销活动
+    if (store.player.shopLevel < 3) return { success: false, message: '店铺等级不足（需要 Lv.3）' };
     const { state: next, error } = startCampaignFn(store, type, spend, store.player.day);
     if (error) return { success: false, message: error };
     set({ campaigns: next.campaigns, player: next.player, cashLedger: next.cashLedger });
@@ -692,13 +732,20 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     // 判定 + 经 EffectBus 施加效果
     const { success, effects } = resolveEventChoice(choice);
-    const newState = applyCommands(get(), effects);
+    let newState = applyCommands(get(), effects);
 
     // 反馈特效：金币增减浮动提示
     const goldCmd = effects.find(e => e.type === 'gold');
     if (goldCmd && goldCmd.type === 'gold') {
       const v = goldCmd.value;
       fxBus.emit(v > 0 ? 'gold' : 'bad', `${v > 0 ? '💰' : '💸'} ${v > 0 ? '+' : '-'}$${Math.abs(Math.round(v)).toLocaleString()}`);
+    }
+
+    // 剧情节点：记录选择到 storyLog（附录 C.2.1）
+    const isStoryNode = ALL_STORY_NODES.some((n) => n.id === store.activeEvent!.id);
+    if (isStoryNode) {
+      const entry = recordStoryChoice(newState, store.activeEvent.id, choiceId);
+      newState = { ...newState, storyLog: [...(newState.storyLog ?? []), entry] };
     }
 
     set({
@@ -764,7 +811,12 @@ function advanceOneDay(
 
   // 净资产快照（同时用于通关判定与看板趋势推演）
   const invValue = ctx.state.inventory.reduce(
-    (sum, it) => sum + (getProduct(it.productId)?.cost ?? 0) * it.quantity,
+    (sum, it) => {
+      // 使用库存售价（可变现价值），而非成本价
+      const product = getProduct(it.productId);
+      const sellingPrice = it.sellingPrice ?? product?.basePrice ?? 0;
+      return sum + sellingPrice * it.quantity;
+    },
     0,
   );
   const debt = ctx.state.loans.reduce((sum, l) => sum + l.repayAmount, 0);
@@ -834,9 +886,14 @@ function advanceOneDay(
   // 在"开业"这一刻把已在仓库存货（inboundQuantity===0）自动上架，堵住默认路径死胡同；
   // 后续新采购到的货到仓时仍默认未上架（需主动上架，保留仪式感）。
   if (needsOpening && nowOpen && !wasOpen) {
-    const autoListed = nextState.inventory.map((it) =>
-      it.inboundQuantity === 0 && !it.isListed ? { ...it, isListed: true } : it,
-    );
+    const autoListed = nextState.inventory.map((it) => {
+      if (it.inboundQuantity === 0 && !it.isListed) {
+        const product = getProduct(it.productId);
+        const sellingPrice = product ? calculateSellPrice(product, nextState.player.currentRegion, nextState.player.healthScore) : undefined;
+        return { ...it, isListed: true, sellingPrice };
+      }
+      return it;
+    });
     nextState = { ...nextState, inventory: autoListed };
     get().addNotification(
       '🎉 开业大吉！',
@@ -870,17 +927,31 @@ function advanceOneDay(
     }
   }
 
-  // 随机非链事件（剧情链事件仅由下方按顺序驱动，避免乱序触发）
-  const randomPool = EVENTS.filter((e) => !e.chainId);
-  const triggeredEvent = tryTriggerEvent(nextState, randomPool);
-  if (triggeredEvent && store.activeEvent === null) {
-    // 写入冷却到期日（基于触发当天的 day），修复 BUG#2：事件可冷却后再次触发
+  // 故事线节点优先（附录 C.6 分帧规则）：若当日有剧情节点，跳过随机事件判定
+  const storyNode = pickStoryNode(nextState);
+  if (storyNode && store.activeEvent === null) {
     const eventCooldowns = { ...nextState.eventCooldowns };
-    const expiry = nextCooldownDay(nextState, triggeredEvent);
-    if (expiry !== undefined) eventCooldowns[triggeredEvent.id] = expiry;
+    const expiry = nextCooldownDay(nextState, storyNode);
+    if (expiry !== undefined) eventCooldowns[storyNode.id] = expiry;
     audioManager.playSfx('event');
-    set({ ...nextState, activeEvent: triggeredEvent, gamePhase: 'event', eventCooldowns, activeChainId: chainId });
+    set({ ...nextState, activeEvent: storyNode, gamePhase: 'event', eventCooldowns });
     return;
+  }
+
+  // 随机非链事件（剧情链事件仅由下方按顺序驱动，避免乱序触发）
+  // 若当日已触发故事线节点，跳过随机事件（分帧）
+  if (!storyNode) {
+    const randomPool = EVENTS.filter((e) => !e.chainId);
+    const triggeredEvent = tryTriggerEvent(nextState, randomPool);
+    if (triggeredEvent && store.activeEvent === null) {
+      // 写入冷却到期日（基于触发当天的 day），修复 BUG#2：事件可冷却后再次触发
+      const eventCooldowns = { ...nextState.eventCooldowns };
+      const expiry = nextCooldownDay(nextState, triggeredEvent);
+      if (expiry !== undefined) eventCooldowns[triggeredEvent.id] = expiry;
+      audioManager.playSfx('event');
+      set({ ...nextState, activeEvent: triggeredEvent, gamePhase: 'event', eventCooldowns, activeChainId: chainId });
+      return;
+    }
   }
 
   // 剧情链按序推进：取当前链（筹备开店链 / 身份链）的下一个可用事件，stage 升序、可重复触发

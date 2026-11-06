@@ -108,10 +108,16 @@ export const ACHIEVEMENT_MAP: Record<string, AchievementDef> = Object.fromEntrie
   ACHIEVEMENTS.map((a) => [a.id, a]),
 );
 
-/** 净资产：gold + 库存成本估值 − 未还贷款（与 gameStore 通关判定口径一致） */
+/** 净资产：gold + 库存可变现估值 − 未还贷款（与 gameStore 通关判定口径一致） */
 export function computeNetWorth(state: GameState): number {
   const invValue = state.inventory.reduce(
-    (sum, it) => sum + (getProduct(it.productId)?.cost ?? 0) * it.quantity,
+    (sum, it) => {
+      // 使用库存售价（可变现价值），而非成本价
+      // 若未设定售价，回退到商品基础价
+      const product = getProduct(it.productId);
+      const sellingPrice = it.sellingPrice ?? product?.basePrice ?? 0;
+      return sum + sellingPrice * it.quantity;
+    },
     0,
   );
   const debt = state.loans.reduce((sum, l) => sum + l.repayAmount, 0);

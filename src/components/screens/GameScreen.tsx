@@ -193,9 +193,23 @@ const NowDoBanner: React.FC = () => {
   const gamePhase = useGameStore(s => s.gamePhase);
   const orders = useGameStore(s => s.orders);
   const inventory = useGameStore(s => s.inventory);
+  const upcoming = useGameStore(s => s.upcoming);
+  const currentDay = useGameStore(s => s.player.day);
   const setActivePanel = useGameStore(s => s.setActivePanel);
 
   if (gamePhase !== 'playing' || activePanel) return null;
+
+  // 剧情预告优先显示（附录 C.7）
+  if (upcoming && upcoming.triggerDay > currentDay) {
+    const daysLeft = upcoming.triggerDay - currentDay;
+    return (
+      <div className="fixed top-[44px] left-1/2 -translate-x-1/2 z-30 bg-amber-600/90 text-white text-xs font-medium px-4 py-1.5 rounded-full shadow-lg flex items-center gap-2">
+        <span>⏳ {upcoming.title}</span>
+        <span className="opacity-90">{upcoming.hint}</span>
+        <span className="font-bold">{daysLeft}天后</span>
+      </div>
+    );
+  }
 
   const missingCerts = getMissingCerts(useGameStore.getState());
   const unlistedCount = inventory.filter(i => i.quantity > 0 && !(i.isListed ?? false)).length;

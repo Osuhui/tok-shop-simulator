@@ -1,18 +1,31 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Modal } from '../ui/Modal';
 import { useGameStore } from '../../stores/gameStore';
+import { ALL_STORY_NODES, getVariantText } from '../../game/data/storyNodes';
+import type { RelationId } from '../../game/types';
 
 export const EventDialog: React.FC = () => {
   const activeEvent = useGameStore(s => s.activeEvent);
   const resolveEvent = useGameStore(s => s.resolveEvent);
   const dismissEvent = useGameStore(s => s.dismissEvent);
   const setGameSpeed = useGameStore(s => s.setGameSpeed);
+  const state = useGameStore.getState();
 
   if (!activeEvent) return null;
 
+  // 检查是否为剧情节点，获取变体文本
+  const storyNode = useMemo(() => ALL_STORY_NODES.find((n) => n.id === activeEvent.id), [activeEvent.id]);
+  const variantText = useMemo(() => {
+    if (!storyNode?.variants) return null;
+    // 取第一个有变体的关系方
+    const target = Object.keys(storyNode.variants)[0] as RelationId | undefined;
+    if (!target) return null;
+    return getVariantText(storyNode, state, target);
+  }, [storyNode, state]);
+
   const handleChoice = (choiceId: string) => {
     resolveEvent(choiceId);
-    // 恢复游戏
+    // 恢复游戏速度到上手前（不再强制 1x）
     setGameSpeed('1x');
   };
 
@@ -31,6 +44,10 @@ export const EventDialog: React.FC = () => {
         <div>
           <h3 className={`text-lg font-bold ${typeColor}`}>{activeEvent.title}</h3>
           <p className="text-sm text-slate-400 mt-2">{activeEvent.description}</p>
+          {/* 剧情节点变体文本（附录 C.4） */}
+          {variantText && (
+            <p className="text-sm text-amber-400/80 mt-2 italic">"{variantText}"</p>
+          )}
         </div>
 
         {/* 选择 */}

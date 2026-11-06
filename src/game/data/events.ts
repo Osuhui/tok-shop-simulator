@@ -32,7 +32,6 @@ export const EVENTS: GameEvent[] = [
         id: 'accept_fine',
         text: 'B. 认罚下架并缴纳 $500 罚款',
         successRate: 1.0,
-        cost: 500,
         successEffects: [
           { type: 'healthScore', target: 'player', value: -0.5, description: '健康分 -0.5' },
           { type: 'gold', target: 'player', value: -500, description: '罚款 $500' },
@@ -425,7 +424,6 @@ export const EVENTS: GameEvent[] = [
         id: 'switch_carrier',
         text: 'B. 更换物流商（$500 切换费，但运费降低 20%）',
         successRate: 0.7,
-        cost: 500,
         successEffects: [
           { type: 'gold', target: 'player', value: -500, description: '切换费用 $500' },
         ],
@@ -627,7 +625,6 @@ export const EVENTS: GameEvent[] = [
         id: 'rush_source',
         text: 'A. 连夜找备用工厂加价赶工（$600，保住订单）',
         successRate: 0.8,
-        cost: 600,
         successEffects: [
           { type: 'gold', target: 'player', value: -600, description: '紧急调货 $600' },
           { type: 'reputation', target: 'player', value: 8, description: '履约口碑 +8' },
@@ -666,7 +663,6 @@ export const EVENTS: GameEvent[] = [
         id: 'sign_deal',
         text: 'A. 签约锁定优惠运费（预付 $800）',
         successRate: 0.9,
-        cost: 800,
         successEffects: [
           { type: 'gold', target: 'player', value: -800, description: '预付保证金 $800' },
           { type: 'reputation', target: 'player', value: 5, description: '供应链更稳定 +5' },

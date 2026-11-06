@@ -17,6 +17,7 @@ import { isShopOpen } from './OpeningSystem';
 import { availableQty } from './InventorySystem';
 import { addCash, ledgerForDay, summarizeLedger, round2 } from '../engine/cash';
 import { getTaxRule } from '../data/taxRules';
+import { getActiveRuleMults } from '../engine/StoryDirector';
 
 export interface DailyFinanceReport {
   day: number;
@@ -139,7 +140,10 @@ export const FinanceSystem = {
     );
     if (storageFees > 0) next = addCash(next, -storageFees, 'storage', { day });
 
-    const operatingCost = calculateDailyOperatingCost(state.player.shopLevel);
+    // 剧情规则效果：cost_mult（附录 C.2.2）
+    const { costMult } = getActiveRuleMults(state);
+    const baseOperatingCost = calculateDailyOperatingCost(state.player.shopLevel);
+    const operatingCost = Math.round(baseOperatingCost * costMult.operating);
     next = addCash(next, -operatingCost, 'operating', { day });
 
     const summary = summarizeLedger(ledgerForDay(next, day));
@@ -159,12 +163,15 @@ export const FinanceSystem = {
     const opsBoost = 1 + 0.25 * state.employees.filter((e) => e.role === 'ops').length + 0.2 * state.campaigns.filter((c) => c.type === 'seo').length;
     // 店铺等级增益：高等级带来品牌势能，自然流量随等级提升（让"升级"成为正向投资而非现金黑洞）
     const levelBoost = 1 + 0.06 * (state.player.shopLevel - 1);
+    // 剧情规则效果：traffic_mult（附录 C.2.2）
+    const { trafficMult } = getActiveRuleMults(state);
     const traffic = Math.floor(
       (region.dailyOrganicTraffic + Math.floor(state.player.reputation / 20)) *
         pressure *
         opsBoost *
         seasonForDay(state.player.day).demandMultiplier *
-        levelBoost,
+        levelBoost *
+        trafficMult,
     );
 
     // 只有"已上架 + 有可售余量"的库存才能承接新订单（ADR-1）
@@ -186,9 +193,13 @@ export const FinanceSystem = {
       const actualQty = Math.min(qty, availableQty(state, invItem.productId, invItem.warehouseType));
       if (actualQty <= 0) continue;
 
-      const unitPrice = invItem.warehouseType === 'overseas'
-        ? region.customerPriceRange[1] * (0.8 + Math.random() * 0.2)
-        : region.customerPriceRange[0] + Math.random() * (region.customerPriceRange[1] - region.customerPriceRange[0]);
+      // 使用库存商品的售价（上架时设定），而非随机区域价格
+      // 若未设定售价（旧存档），回退到区域价格带
+      const unitPrice = invItem.sellingPrice ?? (
+        invItem.warehouseType === 'overseas'
+          ? region.customerPriceRange[1] * (0.8 + Math.random() * 0.2)
+          : region.customerPriceRange[0] + Math.random() * (region.customerPriceRange[1] - region.customerPriceRange[0])
+      );
 
       const totalAmount = round2(unitPrice * actualQty);
       const isCOD = region.supportsCOD;

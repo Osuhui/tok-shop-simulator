@@ -56,7 +56,7 @@ export function startCampaign(
   };
 }
 
-function makeCampaignOrder(state: GameState, day: number): Order | null {
+function makeCampaignOrder(state: GameState, day: number, campaign: MarketingCampaign): Order | null {
   // 营销订单同样只能卖"可售余量"，避免超卖（ADR-1）
   const inv = state.inventory.find(
     (it) => (it.isListed ?? false) && availableQty(state, it.productId, it.warehouseType) > 0,
@@ -65,7 +65,13 @@ function makeCampaignOrder(state: GameState, day: number): Order | null {
   const product = getProduct(inv.productId);
   const price = product ? product.basePrice : 10;
   const sellable = availableQty(state, inv.productId, inv.warehouseType);
-  const qty = Math.min(1 + (day % 2), sellable);
+  
+  // 订单数量与投放金额挂钩：基础 1 单 + 每 $100 投放增加 1 单
+  const baseOrders = 1;
+  const bonusOrders = Math.floor(campaign.spend / 100);
+  const totalOrders = baseOrders + bonusOrders;
+  const qty = Math.min(totalOrders, sellable);
+  
   if (qty <= 0) return null;
   const region = getRegionConfig(state.player.currentRegion);
   const totalAmount = round2(price * qty);
@@ -98,10 +104,10 @@ export const marketingProcessor: DayProcessor = (ctx) => {
     const active = ctx.day - cmp.startedDay < cmp.durationDays;
     if (!active) continue;
     if (cmp.type === 'ads') {
-      const o = makeCampaignOrder(state, ctx.day);
+      const o = makeCampaignOrder(state, ctx.day, cmp);
       if (o) orders = [...orders, o];
     } else if (cmp.type === 'social' && ctx.day % 2 === 0) {
-      const o = makeCampaignOrder(state, ctx.day);
+      const o = makeCampaignOrder(state, ctx.day, cmp);
       if (o) orders = [...orders, o];
     }
   }
