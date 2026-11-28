@@ -1,41 +1,85 @@
-# 文档索引 / Docs Index
+# 文档索引 / Docs
 
-> 本项目所有**需求分析、规格、计划、设计文档**统一归档于此。
-> **新增文档请归入对应类别,并更新本索引。**
+> 给"想做出海电商但不懂流程的人"做的模拟器——所以文档的第一职责是**让人能判断产品对不对**，不是留档。
+> 索引只列**当前有效**的文档；被取代的进 [`archive/`](archive/README.md)。
+
+## 30 秒入口
+
+| 你想知道 | 读这份 |
+|---|---|
+| 项目现在什么水平、还差什么 | [项目分析报告（2026-11-28）](analysis/TokShop_Analysis_2026-11-28.md) |
+| 下一步做什么 | [改进方案 v2（四视角）](plans/Improvement_Plan_v2_2026-11-06.md) |
+| 最近一次试玩发现了什么 | [Round 12 修复验收](playtest/PLAYTEST_ROUND12_DEEP_2026-11-28.md) |
+
+---
 
 ## 分析 Analysis
-- [TokShop 项目分析报告](analysis/TokShop_Analysis_Report.html) — 2026-07-20 — 现状评估 / 问题诊断 / 改进方案 / 实施路线图(基于 46 个源文件审查)
-- [TokShop 项目分析报告 v2](analysis/TokShop_Analysis_2026-11-03.md) — 2026-11-03 — 架构 / 数据一致性缺陷 / 平衡实测 / 测试与工程化 / 改进路线图(基于 110 个源文件 + 构建与单测实跑)
-- [TokShop 复评报告：当"游戏"要承担"科普"（2026-11-06）](analysis/TokShop_Review_2026-11-06.md) — 改版后评测：教学覆盖度 14 步对照 / 3 处会教错的地方 / 质量闸门回退 / 教学层建议
-- [难度标定报告（首轮）](analysis/Balance_Calibration_2026-11-04.md) — 2026-11-04 — 三策略 × 三难度的无头标定矩阵、结构性调整与已知缺口
 
-## 规格 Specs
-- [游戏设计文档 GDD](specs/TokShop_Simulator_GDD.html)
-- [游戏规格 Game Spec](specs/TokShop_Game_Spec.html)
-- [核心数据库 Core Database](specs/TokShop_Core_Database.json)
+| 文档 | 日期 | 状态 | 内容 |
+|---|---|---|---|
+| [项目分析报告](analysis/TokShop_Analysis_2026-11-28.md) | 2026-11-28 | ✅ 当前 | 21 天增量、工程绿/红对比、教学层评估、P1 缺口、文档治理 |
+| [复评报告：当"游戏"要承担"科普"](analysis/TokShop_Review_2026-11-06.md) | 2026-11-06 | ✅ 当前 | 14 步流程覆盖对照、3 处会教错的地方、教学层建议 |
+| [难度标定报告（首轮）](analysis/Balance_Calibration_2026-11-04.md) | 2026-11-04 | ✅ 当前 | 三策略 × 三难度矩阵、结构性调整与已知缺口 |
 
 ## 计划 Plans
-- [执行计划 Execution Plan](plans/Execution_Plan.md) — 架构优先的 Sprint 路线图(Sprint 0 架构骨架 + S1–S4 内容填充)
-- [改进方案 v2（玩家/策划/产品/研发四视角）](plans/Improvement_Plan_v2_2026-11-06.md) — 2026-11-06 — 三根柱子（流程/算账/复盘）、P0–P2 工作包、指标与三个月排期
-- [P0 教学骨架 · 实施与验收记录](plans/P0_Implementation_2026-11-07.md) — 2026-11-07 — P0-1~P0-5 落地位置、闸门恢复证据、埋点清单、5 人验收脚本与已知缺口
-- [修复与改进实施计划](plans/Repair_Plan_2026-11-03.md) — 2026-11-03 — 基于 v2 分析的 P0 经济缺陷修复、接口收口与工程化实施包(含 ADR / 验收 / 里程碑)
+
+| 文档 | 日期 | 状态 | 内容 |
+|---|---|---|---|
+| [改进方案 v2（玩家/策划/产品/研发）](plans/Improvement_Plan_v2_2026-11-06.md) | 2026-11-06 | ✅ 执行中 | 三根柱子（流程/算账/复盘）、P0–P2 工作包、指标、排期；附录 A–D 是 P0 的施工规格 |
+| [P0 教学骨架 · 实施与验收记录](plans/P0_Implementation_2026-11-07.md) | 2026-11-07 | ✅ 已完成 | P0-1~P0-5 落地位置、闸门证据、埋点、5 人验收脚本、已知缺口 |
+| [UI 渐进暴露方案](plans/UI_Progressive_Disclosure_2026-11-08.md) | 2026-11-08 | ✅ 已完成 | 导航与看板按阶段解锁（21 项分四档） |
+| [产品路线图（长期）](plans/Product_Roadmap_2026-11-06.md) | 2026-11-06 | 🟡 参考 | P0–P6 十个月游戏化路线；**P5/P6 已后移**，当前以 v2 方案为准 |
 
 ## 设计 Design
-- [全流程内容设计 Content Design](design/Content_Design.md) — 办证(L0 开店 / L1 运营)/ 税务 / 竞争 / 员工等系统细节与故事化落地
-- [平衡数值表 Balance Table](design/Balance_Table.md) — **自动生成**，由 `npm run balance:doc` 从 `src/game/data/**` 产出，勿手改
+
+| 文档 | 状态 | 内容 |
+|---|---|---|
+| [全流程内容设计](design/Content_Design.md) | ✅ 参考 | 办证（L0/L1）、税务、竞争、员工等系统细节 |
+| [平衡数值表](design/Balance_Table.md) | 🔄 自动生成 | 由 `npm run balance:doc` 从 `src/game/data/**` 生成，**勿手改** |
 
 ## 试玩 Playtest
-- [试玩心得与迭代记录](playtest/PLAYTEST_REPORT.md) — v2.0.0 玩家评测 + 开发侧优化迭代记录（落地进度 / 本会话变更 / 决策复盘）
-- [Round 11 深度试玩](playtest/PLAYTEST_ROUND11_DEEP_2026-11-18.md) — 2026-11-18 — 标准/US 完整经营弧线：核心循环、现金流、事件、库存、员工与评价系统诊断
-- [Round 12 深度试玩与修复验收](playtest/PLAYTEST_ROUND12_DEEP_2026-11-28.md) — 2026-11-28 — 全面修复后的 Day 1–93 试玩：Round 11 问题验收、体验曲线、经济数据与剩余优先级
-- [项目复盘 2026-08-14](retrospective/tokshop-retro-2026-08-14.html) — 本会话 5 提交工作复盘 + 项目整体状态
 
-## 目录约定
-| 目录 | 用途 |
+| 文档 | 日期 | 说明 |
+|---|---|---|
+| [试玩索引与轮次时间线](playtest/README.md) | — | 12 轮试玩的时间线、配置、三个"读前必看"的坑 |
+| [Round 11 深度试玩](playtest/PLAYTEST_ROUND11_DEEP_2026-11-18.md) | 2026-11-18 | 标准/US 全弧线诊断 |
+| [Round 12 修复验收](playtest/PLAYTEST_ROUND12_DEEP_2026-11-28.md) | 2026-11-28 | 验收 R11 修复 + 剩余结构性问题 |
+
+> ⚠️ 全部试玩为 **AI 自评**，无真人样本；不同轮次配置不同，数字不可横比。
+
+## 规格 Specs
+
+| 文档 | 状态 | 说明 |
+|---|---|---|
+| [GDD](specs/TokShop_Simulator_GDD.html) | 🟡 部分过时 | 2026-07 立项设计（含"娱乐性 + 硬核科普"的原始定位） |
+| [Game Spec](specs/TokShop_Game_Spec.html) | 🟡 部分过时 | 系统与文件规划，后续实现已偏离 |
+| [Core Database](specs/TokShop_Core_Database.json) | 🟡 占位 | 早期数据骨架 |
+
+## 归档 Archive
+
+[`archive/`](archive/README.md)：20 份被取代或已完成的文档（旧分析、已完成计划、11 份旧试玩）。归档文档的结论**默认失效**，引用前确认当前版本。
+
+---
+
+## 目录与命名规矩
+
+| 目录 | 放什么 |
 |---|---|
-| `analysis/` | 需求与现状分析 |
-| `specs/` | 规格、设计文档、数据库 |
-| `plans/` | 执行 / 迭代计划 |
-| `design/` | 详细功能设计(内容 / 系统) |
-| `playtest/` | 试玩评测与开发侧迭代记录 |
-| `retrospective/` | 项目复盘 |
+| `analysis/` | 现状分析、评测、标定（**结论类**，会过期） |
+| `plans/` | 方案、路线图、实施记录（**决策类**） |
+| `design/` | 系统与内容设计、数值表 |
+| `playtest/` | 试玩与回归记录（**证据类**，只增不改） |
+| `specs/` | 原始规格（尽量冻结，不再维护） |
+| `archive/` | 上述四类的历史版本 |
+
+1. **命名**：`<类型>_<YYYY-MM-DD>_<主题>.md`；试玩用 `PLAYTEST_ROUND<N>_<主题>_<日期>.md`，汇总类加 `SUMMARY` 且不占轮次号。
+2. **状态头**：新文档首部写三行——`状态（有效 / 已完成 / 已取代）/ 日期 / 被谁取代`。
+3. **归档**：被取代或完成即 `git mv` 进 `archive/` 对应子目录，并在 `archive/README.md` 与本文更新一行。
+4. **不动规格**：`specs/` 只标记过时，不追着改——要改就写新设计文档。
+
+---
+
+## 与新会话的交接
+
+新会话接手时按这个顺序读：**本文件 → 分析报告 → 改进方案 v2 → P0 实施记录**。
+三份读完，就知道项目为什么长这样、现在停在哪、下一步该干什么。

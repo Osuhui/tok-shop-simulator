@@ -3,7 +3,7 @@
 - **版本**：v2.0（Phase 0–3 全部实施完成）
 - **日期**：2026-11-03（2026-11-04 完成 P3-6 / P3-7 / P3-8）
 - **依据**：[TokShop 项目分析报告 v2](../analysis/TokShop_Analysis_2026-11-03.md)
-- **状态**：Phase 0 / 1 / 2 / 3 全部完成；遗留问题见 [难度标定报告](../analysis/Balance_Calibration_2026-11-04.md) 第 5 节（策略不敏感、hard 由随机主导）
+- **状态**：Phase 0 / 1 / 2 / 3 全部完成；遗留问题见 [难度标定报告](../../analysis/Balance_Calibration_2026-11-04.md) 第 5 节（策略不敏感、hard 由随机主导）
 - **目标**：把"能跑的原型"变成"账目可信、接口兑现、可持续迭代"的项目，且每一步都可验证、可回滚
 
 ## 实施进度（2026-11-03）
@@ -29,7 +29,7 @@
 | P3-2 Lint 加固 | ✅ | oxlint 规则 103 → 145 条，告警清零；a11y 交互元素改 ClickableCard |
 | P3-4 渲染热点 | ✅ | `dayProgress` 拆到 `stores/timeStore.ts`，游戏循环不再每帧写主 store |
 | P3-5 移动端 | ✅ | 底栏横向滚动 + safe-area、顶栏 safe-area、主菜单可滚动、viewport-fit=cover |
-| P3-7 数值重标定 | ✅ | 三策略×三难度标定矩阵；自然流量改散单、运营成本随等级递增、进货成本 ×2.2；hard 三策略均约 75%（种子固定；换种子会变 25%/75%/100%，说明 hard 目前由随机主导）。详见 [标定报告](../analysis/Balance_Calibration_2026-11-04.md) |
+| P3-7 数值重标定 | ✅ | 三策略×三难度标定矩阵；自然流量改散单、运营成本随等级递增、进货成本 ×2.2；hard 三策略均约 75%（种子固定；换种子会变 25%/75%/100%，说明 hard 目前由随机主导）。详见 [标定报告](../../analysis/Balance_Calibration_2026-11-04.md) |
 | P3-6 面板拆分 | ✅ | DashboardPanel 264 → 126 行，拆出 dashboard/{widgets,GoalCard,OpeningCard,InfoCards} |
 | P3-8 数值单一事实源 | ✅ | `data/balanceExport.ts` + `scripts/gen-balance-doc.mjs` 生成 `docs/design/Balance_Table.md`，CI 校验漂移 |
 

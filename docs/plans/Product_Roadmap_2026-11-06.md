@@ -1581,11 +1581,11 @@ P6                                                        ███████�
 
 ### B. 参考资料
 
-- [项目分析报告](./archive/analysis/TokShop_Analysis_2026-11-03.md)
-- [可玩性分析报告](./archive/analysis/Playability_Analysis_2026-11-04.md)
-- [难度标定报告](./analysis/Balance_Calibration_2026-11-04.md)
-- [修复与改进实施计划](./archive/plans/Repair_Plan_2026-11-03.md)
-- [改进方案实施计划](./archive/plans/Improvement_Plan_2026-11-04.md)
+- [项目分析报告](../archive/analysis/TokShop_Analysis_2026-11-03.md)
+- [可玩性分析报告](../archive/analysis/Playability_Analysis_2026-11-04.md)
+- [难度标定报告](../analysis/Balance_Calibration_2026-11-04.md)
+- [修复与改进实施计划](../archive/plans/Repair_Plan_2026-11-03.md)
+- [改进方案实施计划](../archive/plans/Improvement_Plan_2026-11-04.md)
 
 ### C. 版本历史
 
