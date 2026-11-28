@@ -4,18 +4,35 @@
 // 手动发货、打包员自动发货、以及任何未来接入的自动化，都必须走这里，
 // 以保证"扣库存 + 扣运费 + 改状态"三件事永远同时发生（P1-3 / P1-4）。
 // ============================================================
-import type { GameState, Order } from '../types';
+import type { GameState, InventoryItem, Order } from '../types';
 import { calculateShippingCost } from '../engine/formulas';
 import { addCash, round2 } from '../engine/cash';
 import { getProduct } from '../data/products';
 import { shippingMultiplier } from './CarriersSystem';
-import { findInventory } from './InventorySystem';
 
 export interface ShipResult {
   success: boolean;
   error?: string;
   shippingCost: number;
   state: GameState;
+}
+
+/**
+ * 纯库存解析：优先使用指定仓的足够库存；该仓无记录或不足时继续寻找其他仓。
+ * 不跨仓拆单，也不修改库存。发货判定与预警逐单模拟共用这一口径。
+ */
+export function resolveShipmentInventory(
+  inventory: InventoryItem[],
+  order: Order,
+  day: number,
+): InventoryItem | undefined {
+  if (order.status !== 'pending' || day > order.deadline) return undefined;
+
+  const sameProduct = inventory.filter((i) => i.productId === order.productId);
+  return (
+    sameProduct.find((i) => i.warehouseType === order.shippingType && i.quantity >= order.quantity) ??
+    sameProduct.find((i) => i.warehouseType !== order.shippingType && i.quantity >= order.quantity)
+  );
 }
 
 /** 发货：返回新状态（纯函数），失败时状态原样返回 */
@@ -37,17 +54,14 @@ export function ship(state: GameState, orderId: string, day: number): ShipResult
   const product = getProduct(order.productId);
   if (!product) return { success: false, error: '商品不存在', shippingCost: 0, state };
 
-  // 按 (商品, 仓库) 精确匹配：同一商品可能同时存在自发货与海外仓两条库存
-  const item =
-    findInventory(state.inventory, order.productId, order.shippingType) ??
-    findInventory(state.inventory, order.productId);
+  const item = resolveShipmentInventory(state.inventory, order, day);
   if (!item) {
-    return { success: false, error: `库存不足：需要 ${order.quantity} 件，当前库存 0 件`, shippingCost: 0, state };
-  }
-  if (item.quantity < order.quantity) {
+    const available = state.inventory
+      .filter((i) => i.productId === order.productId)
+      .reduce((sum, i) => sum + i.quantity, 0);
     return {
       success: false,
-      error: `库存不足：需要 ${order.quantity} 件，当前库存 ${item.quantity} 件`,
+      error: `库存不足：需要 ${order.quantity} 件，当前库存 ${available} 件`,
       shippingCost: 0,
       state,
     };
@@ -91,9 +105,6 @@ export function shipAllPending(state: GameState, day: number): { state: GameStat
 }
 
 /** 供 UI 展示：该订单当前是否可发货（不产生副作用） */
-export function canShip(state: GameState, order: Order, day: number): boolean {
-  if (order.status !== 'pending') return false;
-  if (day > order.deadline) return false;
-  const item = findInventory(state.inventory, order.productId, order.shippingType);
-  return !!item && item.quantity >= order.quantity;
+export function canShip(state: Pick<GameState, 'inventory'>, order: Order, day: number): boolean {
+  return resolveShipmentInventory(state.inventory, order, day) !== undefined;
 }

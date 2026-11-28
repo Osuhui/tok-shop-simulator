@@ -1,0 +1,286 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useGameStore } from './gameStore';
+import { SaveSystem } from '../game/systems/SaveSystem';
+import { makeTestOrder, createTestState } from '../game/testFixtures';
+import { computeNetWorth } from '../game/engine/valuation';
+import { getSellingPriceRange } from '../game/engine/formulas';
+import { getProduct } from '../game/data/products';
+
+function startGame() {
+  useGameStore.getState().initNewGame({
+    identityId: 'entrepreneur',
+    difficultyId: 'normal',
+    region: 'SEA',
+  });
+}
+
+describe('Store 现金账本与持久化', () => {
+  beforeEach(() => {
+    startGame();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('采购后 cashTotal 与金币变化同步', () => {
+    const before = useGameStore.getState();
+    const result = useGameStore.getState().purchaseProduct('prod_stanup_cup', 2, 'self');
+    const after = useGameStore.getState();
+
+    expect(result.success).toBe(true);
+    expect(after.cashTotal - before.cashTotal).toBeCloseTo(
+      after.player.gold - before.player.gold,
+      2,
+    );
+  });
+
+  it('优惠券回复后 cashTotal 与金币变化同步', () => {
+    useGameStore.setState({
+      reviews: [{
+        id: 'review-coupon',
+        orderId: 'order-coupon',
+        sentiment: 'negative',
+        day: 1,
+        comment: '物流太慢',
+      }],
+    });
+    const before = useGameStore.getState();
+
+    const result = useGameStore.getState().replyReview('review-coupon', 'offer_coupon');
+    const after = useGameStore.getState();
+
+    expect(result.success).toBe(true);
+    expect(after.cashTotal - before.cashTotal).toBeCloseTo(
+      after.player.gold - before.player.gold,
+      2,
+    );
+  });
+
+  it('首笔订单回款立即提示玩家', () => {
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    const state = useGameStore.getState();
+    useGameStore.setState({
+      player: { ...state.player, day: 2, totalRevenue: 0 },
+      orders: [makeTestOrder({ expectedPaymentDay: 3 })],
+      inventory: [],
+      employees: [],
+      notifications: [],
+      activeEvent: null,
+    });
+
+    useGameStore.getState().skipToNextDay();
+
+    expect(useGameStore.getState().notifications.some(
+      (notification) => notification.title === '💰 首笔回款到账',
+    )).toBe(true);
+    random.mockRestore();
+  });
+
+  it('高频经营流水不会把危险警告挤出通知中心', () => {
+    useGameStore.setState({ notifications: [] });
+    for (let i = 0; i < 60; i++) {
+      useGameStore.getState().addNotification(`流水 ${i}`, '经营记录', 'success');
+    }
+    useGameStore.getState().addNotification('🚨 测试危险警告', '必须保留', 'danger');
+
+    const after = useGameStore.getState();
+    expect(after.notifications).toHaveLength(50);
+    expect(after.notifications[0]).toMatchObject({ title: '🚨 测试危险警告', type: 'danger' });
+    expect(after.notifications.some((notification) => notification.title === '流水 0')).toBe(false);
+  });
+
+  it('手动与自动发货共用每日一条发货汇总', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    vi.spyOn(SaveSystem, 'autoSave').mockResolvedValue();
+    const state = useGameStore.getState();
+    useGameStore.setState({
+      player: { ...state.player, day: 5 },
+      cashLedger: [
+        { day: 5, kind: 'shipping', amount: -6, label: 'S1' },
+        { day: 5, kind: 'shipping', amount: -8, label: 'S2' },
+        { day: 4, kind: 'shipping', amount: -10, label: 'OLD' },
+      ],
+      notifications: [],
+      activeEvent: null,
+    });
+
+    useGameStore.getState().skipToNextDay();
+    const summaries = useGameStore.getState().notifications.filter(
+      (notification) => notification.title === '📦 发货汇总',
+    );
+    expect(summaries).toHaveLength(1);
+    expect(summaries[0].message).toContain('共发出 2 单');
+    expect(summaries[0].day).toBe(5);
+  });
+
+  it('随机事件提前返回时仍保留当日库存预警', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    vi.spyOn(SaveSystem, 'autoSave').mockResolvedValue();
+    const state = useGameStore.getState();
+    useGameStore.setState({
+      player: { ...state.player, day: 9 },
+      difficultyId: 'easy',
+      inventory: [{
+        productId: 'prod_stanup_cup',
+        quantity: 0,
+        inboundQuantity: 0,
+        warehouseType: 'self',
+        isListed: true,
+      } as any],
+      orders: [],
+      employees: [],
+      goal: undefined,
+      activeChainId: 'NONE',
+      lastInventoryWarning: 0,
+      notifications: [],
+      activeEvent: null,
+    });
+
+    useGameStore.getState().skipToNextDay();
+    const after = useGameStore.getState();
+    expect(after.gamePhase).toBe('event');
+    expect(after.notifications.some(
+      (notification) => notification.title === '🚨 库存断货' && notification.day === 10,
+    )).toBe(true);
+  });
+
+  it('新手奖励计入当日营收与净资产快照', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    const state = useGameStore.getState();
+    useGameStore.setState({
+      player: { ...state.player, day: 7, shopLevel: 2 },
+      orders: [makeTestOrder({ status: 'shipped', expectedPaymentDay: 99 })],
+      onboardingRewardClaimed: false,
+      notifications: [],
+      activeEvent: null,
+    });
+
+    useGameStore.getState().skipToNextDay();
+    const after = useGameStore.getState();
+
+    expect(after.onboardingRewardClaimed).toBe(true);
+    expect(after.cashLedger).toContainEqual({
+      day: 8,
+      kind: 'otherRevenue',
+      amount: 500,
+      label: '新手引导奖励',
+    });
+    expect(after.todayRevenue).toBe(500);
+    expect(after.metricsHistory?.revenue.at(-1)).toBe(500);
+    expect(after.netWorthHistory?.at(-1)).toBe(computeNetWorth(after));
+  });
+
+  it('库存断货预警保留在日结状态与自动存档中', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    const autoSave = vi.spyOn(SaveSystem, 'autoSave').mockResolvedValue();
+    const state = useGameStore.getState();
+    useGameStore.setState({
+      player: { ...state.player, day: 9 },
+      difficultyId: 'easy',
+      inventory: [{
+        productId: 'prod_stanup_cup',
+        quantity: 0,
+        inboundQuantity: 0,
+        warehouseType: 'self',
+        isListed: true,
+      } as any],
+      orders: [],
+      employees: [],
+      goal: undefined,
+      activeChainId: 'NONE',
+      lastInventoryWarning: 0,
+      notifications: [],
+      activeEvent: null,
+    });
+
+    useGameStore.getState().skipToNextDay();
+    const after = useGameStore.getState();
+
+    expect(after.notifications.some(
+      (notification) => notification.title === '🚨 库存断货',
+    )).toBe(true);
+    expect(after.lastInventoryWarning).toBe(10);
+    expect(autoSave.mock.calls[0]?.[0].notifications).toEqual(after.notifications);
+  });
+
+  it('事件造成当日经营亏损时记录首次亏损标记', () => {
+    useGameStore.setState({
+      activeEvent: {
+        id: 'test_cost',
+        title: '额外支出',
+        description: '测试事件',
+        type: 'neutral',
+        triggerCondition: { probability: 1 },
+        cooldownDays: 1,
+        choices: [{
+          id: 'pay',
+          text: '支付',
+          cost: 100,
+          successRate: 1,
+          successEffects: [],
+          failEffects: [],
+        }],
+      },
+      gamePhase: 'event',
+      storyFlags: {},
+    });
+
+    useGameStore.getState().resolveEvent('pay');
+
+    expect(useGameStore.getState().storyFlags.first_loss).toBe(true);
+  });
+
+  it('手动存档保留库存预警节流日期', async () => {
+    const save = vi.spyOn(SaveSystem, 'save').mockResolvedValue(true);
+    useGameStore.setState({ lastInventoryWarning: 7 });
+
+    await useGameStore.getState().saveGame(1, 'test');
+
+    expect(save.mock.calls[0]?.[1].lastInventoryWarning).toBe(7);
+    save.mockRestore();
+  });
+});
+
+describe('Store 调价边界', () => {
+  function setListedInventory() {
+    const product = getProduct('prod_stanup_cup')!;
+    useGameStore.setState(createTestState({
+      player: { ...createTestState().player, currentRegion: 'UK' },
+      inventory: [{
+        productId: product.id,
+        quantity: 20,
+        inboundQuantity: 0,
+        warehouseType: 'self',
+        isListed: true,
+        sellingPrice: 30,
+      }],
+    }));
+    return product;
+  }
+
+  it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY, 1_000_000])(
+    '拒绝非法售价 %s，库存估值与净资产保持不变',
+    (price) => {
+      setListedInventory();
+      const before = useGameStore.getState();
+      const netWorth = computeNetWorth(before);
+
+      const result = useGameStore.getState().updateSellingPrice('prod_stanup_cup', 'self', price);
+      const after = useGameStore.getState();
+
+      expect(result.success).toBe(false);
+      expect(after.inventory[0].sellingPrice).toBe(30);
+      expect(computeNetWorth(after)).toBe(netWorth);
+    },
+  );
+
+  it('允许区间端点内的正常售价', () => {
+    const product = setListedInventory();
+    const range = getSellingPriceRange(product, 'UK');
+
+    const result = useGameStore.getState().updateSellingPrice(product.id, 'self', range.max);
+
+    expect(result.success).toBe(true);
+    expect(useGameStore.getState().inventory[0].sellingPrice).toBe(range.max);
+  });
+});

@@ -3,8 +3,20 @@ import { Panel } from '../ui/Panel';
 import { Button } from '../ui/Button';
 import { useGameStore } from '../../stores/gameStore';
 import { EMPLOYEE_DEFS } from '../../game/systems/EmployeeSystem';
+import { analyzeReviewBacklog, getCustomerServiceCapacity } from '../../game/systems/CustomerInteractionSystem';
 import { formatGold } from '../../utils/format';
 import type { EmployeeRole } from '../../game/types';
+
+const WorkloadMetric: React.FC<{ label: string; value: string; tone?: string }> = ({
+  label,
+  value,
+  tone = 'text-slate-200',
+}) => (
+  <div className="rounded-lg bg-slate-900/50 p-2 text-center">
+    <p className="text-[10px] text-slate-500">{label}</p>
+    <p className={`text-sm font-semibold font-mono mt-1 ${tone}`}>{value}</p>
+  </div>
+);
 
 interface Props { onClose: () => void }
 
@@ -15,7 +27,13 @@ export const EmployeePanel: React.FC<Props> = ({ onClose }) => {
   const player = useGameStore(s => s.player);
   const employees = useGameStore(s => s.employees);
   const gamePhase = useGameStore(s => s.gamePhase);
+  const reviews = useGameStore(s => s.reviews);
   const hireEmployee = useGameStore(s => s.hireEmployee);
+  const backlog = analyzeReviewBacklog(useGameStore.getState(), player.day);
+  const csCount = employees.filter((employee) => employee.role === 'cs').length;
+  const perCsCapacity = csCount > 0
+    ? getCustomerServiceCapacity(useGameStore.getState()) / csCount
+    : 0;
   const [status, setStatus] = useState<{ ok: boolean; msg: string } | null>(null);
 
   const handleHire = (role: EmployeeRole) => {
@@ -27,6 +45,28 @@ export const EmployeePanel: React.FC<Props> = ({ onClose }) => {
 
   return (
     <Panel title="🧑‍💼 员工管理" onClose={onClose}>
+      <div className="bg-slate-800/50 rounded-lg p-4 mb-4">
+        <div className="flex items-center justify-between mb-3">
+          <h4 className="text-sm text-slate-400">🎧 客服工作量</h4>
+          <span className="text-xs text-slate-500">每人每日 {perCsCapacity || 8} 条</span>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+          <WorkloadMetric label="今日已处理" value={`${backlog.csRepliedToday}`} />
+          <WorkloadMetric label="每日总容量" value={`${backlog.csReplyCapacity}`} />
+          <WorkloadMetric label="待处理评价" value={`${backlog.unrepliedCount}`} />
+          <WorkloadMetric label="近 7 日流入" value={`${backlog.recentDailyInflow.toFixed(1)}/日`} />
+          <WorkloadMetric
+            label="预计净增长"
+            value={`${backlog.projectedDailyChange > 0 ? '+' : ''}${backlog.projectedDailyChange.toFixed(1)}`}
+            tone={backlog.projectedDailyChange > 0 ? 'text-rose-400' : 'text-emerald-400'}
+          />
+        </div>
+        <p className="text-[11px] text-slate-500 mt-2">
+          净增长 = 近 7 日日均流入 − 客服日容量。差评优先；Lv.4 起客服每两级增加 2 条产能。
+          {reviews.length === 0 && ' 当前还没有评价。'}
+        </p>
+      </div>
+
       {/* 当前团队 */}
       <div className="bg-slate-800/50 rounded-lg p-4 mb-4">
         <div className="flex items-center justify-between mb-3">

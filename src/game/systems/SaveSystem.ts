@@ -12,7 +12,7 @@ import { createInitialMetricsHistory } from './MetricsSystem';
 import { createInitialTax } from './TaxSystem';
 import { GOALS } from '../data/goals';
 import { getProduct } from '../data/products';
-import { calculateSellPrice } from '../engine/formulas';
+import { calculateSellPrice, isValidSellingPrice } from '../engine/formulas';
 
 const SAVE_PREFIX = 'tokshop-save-slot-';
 export const CURRENT_VERSION = '2.2.0';
@@ -36,10 +36,12 @@ export function migrateState(raw: GameState): GameState {
     player: playerState,
     inventory: (raw.inventory ?? []).map((i) => {
       const migrated = { ...i, isListed: i.isListed ?? true };
-      // 为旧存档补售价：若未设定且已上架，按商品基础价计算
-      if (migrated.sellingPrice === undefined && migrated.isListed) {
-        const product = getProduct(migrated.productId);
-        if (product) {
+      const product = getProduct(migrated.productId);
+      if (product) {
+        const missingPrice = migrated.sellingPrice === undefined && migrated.isListed;
+        const invalidPrice = migrated.sellingPrice !== undefined
+          && !isValidSellingPrice(product, playerState.currentRegion, migrated.sellingPrice);
+        if (missingPrice || invalidPrice) {
           migrated.sellingPrice = calculateSellPrice(product, playerState.currentRegion, playerState.healthScore);
         }
       }
@@ -66,6 +68,7 @@ export function migrateState(raw: GameState): GameState {
     goal: raw.goal ?? (raw.difficultyId ? GOALS[raw.difficultyId] : undefined),
     netWorthHistory: raw.netWorthHistory ?? [],
     onboardingRewardClaimed: raw.onboardingRewardClaimed ?? false,
+    lastInventoryWarning: raw.lastInventoryWarning ?? 0,
     competitionPressure: raw.competitionPressure ?? 1,
     hotCategories: raw.hotCategories ?? [],
     season: raw.season ?? 0,

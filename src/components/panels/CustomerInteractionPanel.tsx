@@ -1,7 +1,14 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useGameStore } from '../../stores/gameStore';
 import { Modal } from '../ui/Modal';
-import { getRecentReviews, getAvailableReplies, getUnrepliedReviews } from '../../game/systems/CustomerInteractionSystem';
+import {
+  analyzeReviewBacklog,
+  getRecentReviews,
+  getAvailableReplies,
+  REVIEW_GRACE_DAYS,
+  REVIEWS_PER_REPUTATION_PENALTY,
+  MAX_DAILY_REVIEW_PENALTY,
+} from '../../game/systems/CustomerInteractionSystem';
 import type { Review, ReplyOptionType } from '../../game/types';
 
 interface Props {
@@ -10,25 +17,54 @@ interface Props {
 
 export const CustomerInteractionPanel: React.FC<Props> = ({ onClose }) => {
   const reviews = useGameStore(s => s.reviews);
-  const replyReview = useGameStore(s => s.replyReview);
   const day = useGameStore(s => s.player.day);
-  const [selectedReview, setSelectedReview] = useState<Review | null>(null);
-  const [filter, setFilter] = useState<'all' | 'unreplied' | 'replied'>('unreplied');
+  const replyReview = useGameStore(s => s.replyReview);
+  const [selectedReviewId, setSelectedReviewId] = useState<string | null>(null);
+  const [filter, setFilter] = useState<'overdue' | 'unreplied' | 'all' | 'replied'>('overdue');
+  const [visibleCount, setVisibleCount] = useState(50);
 
-  const unrepliedCount = getUnrepliedReviews(useGameStore.getState());
-  const recentReviews = getRecentReviews(useGameStore.getState(), 20);
+  const backlog = analyzeReviewBacklog(useGameStore.getState(), day);
+  const unrepliedCount = backlog.unrepliedCount;
+  const sortedReviews = getRecentReviews(useGameStore.getState(), reviews.length);
+  const selectedReview = selectedReviewId
+    ? reviews.find(review => review.id === selectedReviewId) ?? null
+    : null;
 
-  const filteredReviews = recentReviews.filter(r => {
+  useEffect(() => {
+    if (selectedReviewId && (!selectedReview || selectedReview.reply)) {
+      setSelectedReviewId(null);
+    }
+  }, [selectedReview, selectedReviewId]);
+
+  const matchingReviews = sortedReviews.filter(r => {
+    if (filter === 'overdue') {
+      return !r.reply && r.sentiment === 'negative' && day - r.day >= REVIEW_GRACE_DAYS;
+    }
     if (filter === 'unreplied') return !r.reply;
     if (filter === 'replied') return !!r.reply;
     return true;
   });
+  const filteredReviews = filter === 'overdue'
+    ? matchingReviews
+    : matchingReviews.slice(0, visibleCount);
+  const hasMoreReviews = filter !== 'overdue' && matchingReviews.length > filteredReviews.length;
 
   const handleReply = (reviewId: string, replyType: ReplyOptionType) => {
     const result = replyReview(reviewId, replyType);
     if (result.success) {
-      setSelectedReview(null);
+      setSelectedReviewId(null);
+      return;
     }
+
+    const latestReview = useGameStore.getState().reviews.find(review => review.id === reviewId);
+    if (!latestReview || latestReview.reply) {
+      setSelectedReviewId(null);
+    }
+  };
+
+  const handleFilterChange = (nextFilter: typeof filter) => {
+    setFilter(nextFilter);
+    setVisibleCount(50);
   };
 
   const getSentimentColor = (sentiment: Review['sentiment']) => {
@@ -56,17 +92,40 @@ export const CustomerInteractionPanel: React.FC<Props> = ({ onClose }) => {
   };
 
   return (
-    <Modal title="客户互动" onClose={onClose} size="large">
+    <Modal isOpen title="客户互动" onClose={onClose} maxWidth="max-w-2xl">
       <div className="space-y-4">
+        <div className={`rounded-lg border p-3 text-xs ${
+          backlog.dailyReputationPenalty > 0
+            ? 'border-rose-500/40 bg-rose-500/10 text-rose-200'
+            : 'border-slate-700 bg-slate-800/50 text-slate-400'
+        }`}>
+          {backlog.dailyReputationPenalty > 0 ? (
+            <>当前每天额外损失 <strong>{backlog.dailyReputationPenalty}</strong> 点声誉。优先清理超时差评，避免口碑持续下滑。</>
+          ) : (
+            <>暂无超时差评处罚。差评满 {REVIEW_GRACE_DAYS} 天未回复才会累积声誉债务。</>
+          )}
+          <div className="mt-1 text-slate-400">
+            每 {REVIEWS_PER_REPUTATION_PENALTY} 条超时差评每天 -1 声誉，最多 -{MAX_DAILY_REVIEW_PENALTY}；
+            客服今日已处理 {backlog.csRepliedToday} 条，总日容量 {backlog.csReplyCapacity} 条。
+          </div>
+          <div className={`mt-1 ${backlog.projectedDailyChange > 0 ? 'text-rose-300' : 'text-emerald-300'}`}>
+            近 7 日日均流入 {backlog.recentDailyInflow.toFixed(1)} 条；按当前产能预计每日净增长 {backlog.projectedDailyChange > 0 ? '+' : ''}{backlog.projectedDailyChange.toFixed(1)} 条。
+          </div>
+        </div>
+
         {/* 统计信息 */}
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div className="bg-slate-800/50 rounded-lg p-3 text-center">
             <div className="text-2xl font-bold text-purple-400">{reviews.length}</div>
             <div className="text-xs text-slate-400">总评价数</div>
           </div>
           <div className="bg-slate-800/50 rounded-lg p-3 text-center">
-            <div className="text-2xl font-bold text-rose-400">{unrepliedCount}</div>
+            <div className="text-2xl font-bold text-amber-400">{unrepliedCount}</div>
             <div className="text-xs text-slate-400">待回复</div>
+          </div>
+          <div className="bg-slate-800/50 rounded-lg p-3 text-center">
+            <div className="text-2xl font-bold text-rose-400">{backlog.overdueNegativeCount}</div>
+            <div className="text-xs text-slate-400">超时差评</div>
           </div>
           <div className="bg-slate-800/50 rounded-lg p-3 text-center">
             <div className="text-2xl font-bold text-green-400">{reviews.length - unrepliedCount}</div>
@@ -75,18 +134,18 @@ export const CustomerInteractionPanel: React.FC<Props> = ({ onClose }) => {
         </div>
 
         {/* 筛选器 */}
-        <div className="flex gap-2">
-          {(['unreplied', 'all', 'replied'] as const).map(f => (
+        <div className="flex flex-wrap gap-2">
+          {(['overdue', 'unreplied', 'all', 'replied'] as const).map(f => (
             <button
               key={f}
-              onClick={() => setFilter(f)}
+              onClick={() => handleFilterChange(f)}
               className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
                 filter === f
                   ? 'bg-purple-600 text-white'
                   : 'bg-slate-800 text-slate-400 hover:bg-slate-700'
               }`}
             >
-              {f === 'unreplied' ? '待回复' : f === 'all' ? '全部' : '已回复'}
+              {f === 'overdue' ? `超时差评 ${backlog.overdueNegativeCount}` : f === 'unreplied' ? '待回复' : f === 'all' ? '全部' : '已回复'}
             </button>
           ))}
         </div>
@@ -111,7 +170,9 @@ export const CustomerInteractionPanel: React.FC<Props> = ({ onClose }) => {
                       </span>
                       <span className="text-xs text-slate-500">第 {review.day} 天</span>
                       {review.reply && (
-                        <span className="text-xs text-green-400">✓ 已回复</span>
+                        <span className="text-xs text-green-400">
+                          ✓ {review.replySource === 'employee' ? '客服已自动回复' : '已回复'}
+                        </span>
                       )}
                     </div>
                     <div className="text-sm text-slate-300 mb-2">{review.comment}</div>
@@ -126,7 +187,7 @@ export const CustomerInteractionPanel: React.FC<Props> = ({ onClose }) => {
                   </div>
                   {!review.reply && (
                     <button
-                      onClick={() => setSelectedReview(review)}
+                      onClick={() => setSelectedReviewId(review.id)}
                       className="shrink-0 px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white text-sm rounded-lg transition-all"
                     >
                       回复
@@ -138,12 +199,22 @@ export const CustomerInteractionPanel: React.FC<Props> = ({ onClose }) => {
           )}
         </div>
 
+        {hasMoreReviews && (
+          <button
+            onClick={() => setVisibleCount(count => count + 50)}
+            className="w-full px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm rounded-lg transition-all"
+          >
+            加载更多
+          </button>
+        )}
+
         {/* 回复弹窗 */}
-        {selectedReview && (
+        {selectedReview && !selectedReview.reply && (
           <Modal
+            isOpen
             title="回复评价"
-            onClose={() => setSelectedReview(null)}
-            size="medium"
+            onClose={() => setSelectedReviewId(null)}
+            maxWidth="max-w-md"
           >
             <div className="space-y-4">
               <div className="bg-slate-800/50 rounded-lg p-3">

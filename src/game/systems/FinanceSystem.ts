@@ -9,12 +9,12 @@
 // - 恒等式：Δgold == netProfit + financingNet + taxNet。
 // ============================================================
 import type { GameState, Order, InventoryItem } from '../types';
-import { calculatePlatformFee, calculateDailyOperatingCost } from '../engine/formulas';
+import { calculatePlatformFee, calculateDailyOperatingCost, calculateExpectedPaymentDay } from '../engine/formulas';
 import { getRegionConfig } from '../data/regions';
 import { getProduct } from '../data/products';
 import { seasonForDay } from '../data/seasonConfig';
 import { isShopOpen } from './OpeningSystem';
-import { availableQty } from './InventorySystem';
+import { buildAvailableStock, reserveStock } from './InventorySystem';
 import { addCash, ledgerForDay, summarizeLedger, round2 } from '../engine/cash';
 import { getTaxRule } from '../data/taxRules';
 import { getActiveRuleMults } from '../engine/StoryDirector';
@@ -168,6 +168,11 @@ export const FinanceSystem = {
   generateOrganicOrders(state: GameState, day: number): Order[] {
     // 开业封锁：未办齐开业证件的店铺不产生自然流量（达人订单在 store 层同样被 gate）
     if (!isShopOpen(state)) return [];
+
+    // 首单保底：开业后如果从未有过订单，保证前3天每天至少来3单（让玩家快速体验完整循环）
+    const hasAnyOrders = state.orders.length > 0;
+    const guaranteeFirstOrders = !hasAnyOrders && day <= 5;
+
     const region = getRegionConfig(state.player.currentRegion);
     const pressure = state.competitionPressure ?? 1;
     const opsBoost = 1 + 0.25 * state.employees.filter((e) => e.role === 'ops').length + 0.2 * state.campaigns.filter((c) => c.type === 'seo').length;
@@ -190,8 +195,10 @@ export const FinanceSystem = {
     const traffic = Math.floor(baseTraffic * conversionMult);
 
     // 只有"已上架 + 有可售余量"的库存才能承接新订单（ADR-1）
+    const availableStock = buildAvailableStock(state);
     const availableProducts = state.inventory.filter(
-      (i) => (i.isListed ?? false) && availableQty(state, i.productId, i.warehouseType) > 0,
+      (i) => (i.isListed ?? false)
+        && (availableStock.get(`${i.productId}:${i.warehouseType}`) ?? 0) > 0,
     );
     if (availableProducts.length === 0) return [];
 
@@ -205,12 +212,12 @@ export const FinanceSystem = {
       const qty = 1 + (state.player.shopLevel >= 5 && Math.random() < 0.2 ? 1 : 0);
 
       // 限制不超过可售余量（防止超卖）
-      const actualQty = Math.min(qty, availableQty(state, invItem.productId, invItem.warehouseType));
+      const actualQty = reserveStock(availableStock, invItem.productId, invItem.warehouseType, qty);
       if (actualQty <= 0) continue;
 
       // 使用库存商品的售价（上架时设定），而非随机区域价格
       // 若未设定售价（旧存档），回退到区域价格带
-      let unitPrice = invItem.sellingPrice ?? (
+      const unitPrice = invItem.sellingPrice ?? (
         invItem.warehouseType === 'overseas'
           ? region.customerPriceRange[1] * (0.8 + Math.random() * 0.2)
           : region.customerPriceRange[0] + Math.random() * (region.customerPriceRange[1] - region.customerPriceRange[0])
@@ -235,7 +242,7 @@ export const FinanceSystem = {
         const extraOrders = Math.floor(boostFactor - 1);
         for (let j = 0; j < extraOrders; j++) {
           if (Math.random() < 0.7) { // 70% 概率额外成交
-            const extraQty = Math.min(1, availableQty(state, invItem.productId, invItem.warehouseType));
+            const extraQty = reserveStock(availableStock, invItem.productId, invItem.warehouseType, 1);
             if (extraQty > 0) {
               const extraTotal = round2(finalUnitPrice * extraQty);
               orders.push({
@@ -254,7 +261,7 @@ export const FinanceSystem = {
                 createdAt: day,
                 deadline: day + 2,
                 isCOD: region.supportsCOD,
-                expectedPaymentDay: day + region.paymentCycle + region.logisticsSpeed,
+                expectedPaymentDay: calculateExpectedPaymentDay(state, day),
               });
             }
           }
@@ -280,15 +287,56 @@ export const FinanceSystem = {
         createdAt: day,
         deadline: day + 2,
         isCOD,
-        expectedPaymentDay: day + region.paymentCycle + region.logisticsSpeed,
+        expectedPaymentDay: calculateExpectedPaymentDay(state, day),
       });
+    }
+
+    // 首单保底：如果正常流量没产生订单，强制生成3单
+    if (guaranteeFirstOrders && orders.length === 0 && availableProducts.length > 0) {
+      for (let g = 0; g < 3; g++) {
+        const invItem = availableProducts[g % availableProducts.length];
+        const actualQty = reserveStock(availableStock, invItem.productId, invItem.warehouseType, 1);
+        if (actualQty <= 0) continue;
+        const unitPrice = invItem.sellingPrice ?? (
+          invItem.warehouseType === 'overseas'
+            ? region.customerPriceRange[1] * 0.9
+            : (region.customerPriceRange[0] + region.customerPriceRange[1]) / 2
+        );
+        const totalAmount = round2(unitPrice * actualQty);
+        orders.push({
+          orderId: `ORG-GUARANTEE-${day}-${g}`,
+          productId: invItem.productId,
+          productName: getProduct(invItem.productId)?.name ?? invItem.productId,
+          quantity: actualQty,
+          unitPrice: round2(unitPrice),
+          totalAmount,
+          taxAmount: round2(totalAmount * taxRate),
+          shippingCost: 0,
+          platformFeeRate: region.platformFeeRate,
+          status: 'pending',
+          shippingType: invItem.warehouseType,
+          region: state.player.currentRegion,
+          createdAt: day,
+          deadline: day + 2,
+          isCOD: region.supportsCOD,
+          expectedPaymentDay: calculateExpectedPaymentDay(state, day),
+        });
+      }
     }
 
     return orders;
   },
 };
 
-function buildReport(day: number, summary: ReturnType<typeof summarizeLedger>): DailyFinanceReport {
+export function applyInvestorShare(state: GameState, day: number): GameState {
+  if (state.pact?.kind !== 'investor') return state;
+  const summary = summarizeLedger(ledgerForDay(state, day));
+  if (summary.netProfit <= 0) return state;
+  const investorShare = round2(summary.netProfit * (state.pact.share ?? 0.3));
+  return addCash(state, -investorShare, 'investorShare', { day, label: '融资利润分成' });
+}
+
+export function buildReport(day: number, summary: ReturnType<typeof summarizeLedger>): DailyFinanceReport {
   const ex = summary.expenses;
   return {
     day,
@@ -308,7 +356,12 @@ function buildReport(day: number, summary: ReturnType<typeof summarizeLedger>): 
       shipping: ex.shipping ?? 0,
       fines: ex.fine ?? 0,
       other: round2(
-        (ex.certificate ?? 0) + (ex.upgrade ?? 0) + (ex.eventExpense ?? 0) + (ex.otherExpense ?? 0),
+        (ex.certificate ?? 0) +
+          (ex.upgrade ?? 0) +
+          (ex.customerService ?? 0) +
+          (ex.eventExpense ?? 0) +
+          (ex.investorShare ?? 0) +
+          (ex.otherExpense ?? 0),
       ),
     },
     financing: {

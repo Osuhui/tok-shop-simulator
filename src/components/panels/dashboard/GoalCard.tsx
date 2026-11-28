@@ -17,6 +17,15 @@ interface Props {
 export const GoalCard: React.FC<Props> = ({ player, goal, netWorth, netWorthHistory }) => {
   const levelRatio = goal.shopLevel > 0 ? player.shopLevel / goal.shopLevel : 0;
   const worthRatio = goal.netWorth > 0 ? netWorth / goal.netWorth : 0;
+  const levelAchieved = player.shopLevel >= goal.shopLevel;
+  const worthAchieved = netWorth >= goal.netWorth;
+  const stageFeedback = levelAchieved && worthAchieved
+    ? '目标已达成，等待终局/剧情'
+    : worthAchieved
+      ? '净资产已达标，继续提升店铺等级'
+      : levelAchieved
+        ? '店铺等级已达标，继续积累净资产'
+        : null;
 
   return (
     <div className="glass-panel mb-4 bg-gradient-to-r from-emerald-500/3 to-purple-500/3">
@@ -51,6 +60,11 @@ export const GoalCard: React.FC<Props> = ({ player, goal, netWorth, netWorthHist
           <RingProgress pct={worthRatio} color="#10b981" label="资产" />
         </div>
       </div>
+      {stageFeedback && (
+        <p role="status" className={`mb-3 rounded-lg px-3 py-2 text-xs ${levelAchieved && worthAchieved ? 'bg-emerald-500/10 text-emerald-400' : 'bg-amber-500/10 text-amber-400'}`}>
+          {stageFeedback}
+        </p>
+      )}
       {netWorthHistory && <EtaRow player={player} goal={goal} netWorth={netWorth} history={netWorthHistory} />}
     </div>
   );

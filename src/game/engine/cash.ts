@@ -25,7 +25,9 @@ const EXPENSE_KINDS: CashKind[] = [
   'fine',
   'certificate',
   'upgrade',
+  'customerService',
   'eventExpense',
+  'investorShare',
   'otherExpense',
 ];
 /** 融资类（本金进出，不计入经营利润） */

@@ -58,8 +58,7 @@ export const MarketResearchPanel: React.FC<Props> = ({ onClose }) => {
   const [researching, setResearching] = useState<string | null>(null);
 
   const currentSeason = seasonForDay(currentDay);
-  const nextSeasonIndex = (currentSeason.index + 1) % SEASONS.length;
-  const nextSeason = SEASONS[nextSeasonIndex];
+  const nextSeason = SEASONS[(currentSeason.index + 1) % SEASONS.length];
 
   const activeBuffs = insightBuffs.filter(
     b => currentDay >= b.startedDay && currentDay < b.expiresDay
@@ -72,7 +71,7 @@ export const MarketResearchPanel: React.FC<Props> = ({ onClose }) => {
 
   const handleResearch = (type: 'trend_forecast' | 'competitor_analysis' | 'customer_preference') => {
     setResearching(type);
-    const result = conductResearch(type);
+    conductResearch(type);
     setResearching(null);
   };
 
@@ -109,6 +108,9 @@ export const MarketResearchPanel: React.FC<Props> = ({ onClose }) => {
           </p>
           <p className="text-xs text-slate-500">
             需求系数: ×{currentSeason.demandMultiplier.toFixed(2)} · 距离下一季 {30 - (currentDay % 30)} 天
+          </p>
+          <p className="text-xs text-slate-500 mt-1">
+            下一季（{nextSeason.name}）热门品类: {nextSeason.hotCategories.map(c => CATEGORY_NAMES[c]).join('、')} · 需求系数 ×{nextSeason.demandMultiplier.toFixed(2)}
           </p>
         </div>
 

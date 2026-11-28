@@ -100,6 +100,15 @@ describe('SaveSystem.migrateState', () => {
     expect(migrated.player.day).toBe(42);
   });
 
+  it('旧存档中的极端售价会被重置为建议价，避免污染净资产', () => {
+    const raw = legacySave();
+    raw.inventory[0].sellingPrice = 1_000_000;
+
+    const migrated = migrateState(raw);
+
+    expect(migrated.inventory[0].sellingPrice).toBe(35);
+  });
+
   it('未知区域不再抛错（回退到 SEA）', async () => {
     const { getRegionConfig } = await import('../data/regions');
     const cfg = getRegionConfig('MARS');

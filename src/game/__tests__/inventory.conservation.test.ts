@@ -5,11 +5,21 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { runDay } from '../engine/DayProcessor';
 import { ship, shipAllPending } from '../systems/Fulfillment';
-import { createTestState } from '../testFixtures';
+import { FinanceSystem } from '../systems/FinanceSystem';
+import { reputationProcessorFn } from '../systems/ReputationSystem';
+import { createTestState, makeTestOrder } from '../testFixtures';
 import { getProduct } from '../data/products';
 import type { GameState, InventoryItem } from '../types';
 
 const PRODUCT = 'prod_stanup_cup';
+const OPENING_CERTS: GameState['certificates'] = [
+  { id: 'SELLER_VERIFY', name: '卖家实名认证', layer: 'L0', cost: 0, leadTimeDays: 1, status: 'active', unlocks: [] },
+  { id: 'RECEIVING_ACCOUNT', name: '跨境收款账户', layer: 'L0', cost: 0, leadTimeDays: 1, status: 'active', unlocks: [] },
+];
+
+function openStockedState(quantity: number, extra: Partial<GameState> = {}): GameState {
+  return stockedState(quantity, { certificates: OPENING_CERTS, ...extra });
+}
 
 function stockedState(quantity: number, extra: Partial<GameState> = {}): GameState {
   return createTestState({
@@ -168,5 +178,121 @@ describe('库存守恒（四种订单来源）', () => {
     // 打包员发货同样产生运费支出
     expect(ctx.state.cashLedger.some((e) => e.kind === 'shipping')).toBe(true);
     expect(manual.state).toBeDefined();
+  });
+});
+
+describe('订单需求配额守恒', () => {
+  beforeEach(() => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function pendingQuantity(orders: GameState['orders']): number {
+    return orders
+      .filter((order) => order.status === 'pending')
+      .reduce((sum, order) => sum + order.quantity, 0);
+  }
+
+  it('自然单、促销额外单和保底单共享同一库存配额', () => {
+    const base = openStockedState(3, {
+      player: { ...createTestState().player, day: 2, shopLevel: 5 },
+      promotions: [{
+        id: 'promo-1',
+        productId: PRODUCT,
+        warehouseType: 'self',
+        discountPercent: 50,
+        startedDay: 1,
+        durationDays: 3,
+        costPerDay: 0,
+      }],
+    });
+    const normalOrders = FinanceSystem.generateOrganicOrders(base, 2);
+    expect(pendingQuantity(normalOrders)).toBe(3);
+
+    const guaranteeOrders = FinanceSystem.generateOrganicOrders(
+      openStockedState(2, {
+        player: { ...createTestState().player, day: 2 },
+        competitionPressure: 0,
+      }),
+      2,
+    );
+    expect(guaranteeOrders).toHaveLength(2);
+    expect(pendingQuantity(guaranteeOrders)).toBe(2);
+  });
+
+  it('自然流量只分配已有未发货订单扣除后的余量', () => {
+    const state = openStockedState(5, {
+      player: { ...createTestState().player, day: 2 },
+      orders: [makeTestOrder({
+        orderId: 'existing-demand',
+        status: 'pending',
+        quantity: 3,
+        shippingType: 'self',
+        deadline: 10,
+      })],
+    });
+
+    const generated = FinanceSystem.generateOrganicOrders(state, 2);
+
+    expect(pendingQuantity(generated)).toBe(2);
+  });
+
+  it('日结中自然订单先占配额，营销订单只使用剩余库存', () => {
+    const state = openStockedState(5, {
+      player: { ...createTestState().player, day: 1 },
+      competitionPressure: 0.2,
+      campaigns: [{ id: 'cmp-1', type: 'ads', spend: 100, startedDay: 1, durationDays: 3, monthly: false }],
+    });
+
+    const ctx = runDay(state, 2);
+    const allOrders = [...ctx.state.orders, ...ctx.newOrders];
+
+    expect(ctx.newOrders.length).toBeGreaterThan(0);
+    expect(ctx.state.orders.some((order) => order.orderId.startsWith('MK-'))).toBe(true);
+    expect(pendingQuantity(allOrders)).toBeLessThanOrEqual(5);
+  });
+
+  it('多个营销活动共享配额，不会重复卖出同一批库存', () => {
+    const state = openStockedState(3, {
+      player: { ...createTestState().player, day: 1 },
+      competitionPressure: 0,
+      orders: [makeTestOrder({ orderId: 'history', status: 'cancelled', quantity: 0 })],
+      campaigns: [
+        { id: 'cmp-1', type: 'ads', spend: 100, startedDay: 1, durationDays: 3, monthly: false },
+        { id: 'cmp-2', type: 'ads', spend: 100, startedDay: 1, durationDays: 3, monthly: false },
+      ],
+    });
+
+    const ctx = runDay(state, 2);
+    const marketingOrders = ctx.state.orders.filter((order) => order.orderId.startsWith('MK-'));
+
+    expect(marketingOrders).toHaveLength(2);
+    expect(pendingQuantity(marketingOrders)).toBe(3);
+  });
+
+  it('复购订单能看到同日自然订单形成的预留需求', () => {
+    const state = openStockedState(1, {
+      player: { ...createTestState().player, day: 6 },
+      orders: [makeTestOrder({
+        orderId: 'delivered-paid',
+        status: 'delivered',
+        paid: true,
+        expectedPaymentDay: 5,
+      })],
+    });
+    const reserved = makeTestOrder({
+      orderId: 'organic-reserved',
+      status: 'pending',
+      quantity: 1,
+      shippingType: 'self',
+      deadline: 10,
+    });
+
+    const next = reputationProcessorFn(state, 6, [reserved]);
+
+    expect(next.reviews.some((review) => review.sentiment === 'positive')).toBe(true);
+    expect(next.orders.some((order) => order.orderId.startsWith('RO-'))).toBe(false);
   });
 });

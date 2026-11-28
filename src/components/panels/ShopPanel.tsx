@@ -3,6 +3,7 @@ import { Panel } from '../ui/Panel';
 import { ProgressBar } from '../ui/ProgressBar';
 import { Button } from '../ui/Button';
 import { useGameStore } from '../../stores/gameStore';
+import { useUIStore } from '../../stores/uiStore';
 import { getLevelUpRequirement } from '../../game/engine/formulas';
 import { RegionSystem } from '../../game/systems/RegionSystem';
 import { formatGold } from '../../utils/format';
@@ -16,6 +17,7 @@ export const ShopPanel: React.FC<Props> = ({ onClose }) => {
   const unlockRegion = useGameStore(s => s.unlockRegion);
   const switchRegion = useGameStore(s => s.switchRegion);
   const upgradeShop = useGameStore(s => s.upgradeShop);
+  const addToast = useUIStore(s => s.addToast);
 
   const levelReq = getLevelUpRequirement(player.shopLevel);
   const unlockable = RegionSystem.checkUnlockable(player);
@@ -74,7 +76,10 @@ export const ShopPanel: React.FC<Props> = ({ onClose }) => {
                   player.totalOrdersCompleted < levelReq.ordersRequired ||
                   player.gold < levelReq.goldCost
                 }
-              onClick={() => upgradeShop()}
+              onClick={() => {
+                const res = upgradeShop();
+                addToast(res.message, res.success ? 'success' : 'warning');
+              }}
               >
                 升级
               </Button>

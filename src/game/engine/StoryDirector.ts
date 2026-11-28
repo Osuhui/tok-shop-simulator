@@ -5,7 +5,7 @@
 // - 幕末分叉优先触发；关系线节点按 trust 极端区间筛选
 // - 与随机事件分帧：同日若已触发剧情，跳过随机事件判定
 // ============================================================
-import type { GameState, GameEvent, StoryLogEntry, RelationId } from '../types';
+import type { GameState, GameEvent, StoryLogEntry, RelationId, RuleEffect } from '../types';
 import { getProduct } from '../data/products';
 import { ALL_STORY_NODES, toGameEvent, type StoryNodeDef } from '../data/storyNodes';
 
@@ -47,6 +47,11 @@ export function isRelationExtreme(state: GameState, target: RelationId): 'high' 
   return null;
 }
 
+/** 检查节点是否已经做出过选择；剧情决策只记在 storyLog，不占用世界观 flag */
+function hasRecordedNode(storyLog: StoryLogEntry[], nodeId: string): boolean {
+  return storyLog.some((entry) => entry.nodeId === nodeId);
+}
+
 /** 检查冷却：同节点在本幕内不重复触发 */
 function isOnCooldown(state: GameState, nodeId: string): boolean {
   const act = getCurrentAct(state);
@@ -61,13 +66,58 @@ export function canTriggerStoryNode(state: GameState, nodeId: string, act: 1 | 2
   return true;
 }
 
-/** 从 ALL_STORY_NODES 构建幕分叉节点查找表 */
-function getForkNode(id: string): StoryNodeDef | undefined {
-  return ALL_STORY_NODES.find((n) => n.id === id);
+/** 从 ALL_STORY_NODES 构建节点查找表 */
+function getStoryNode(id: string): StoryNodeDef | undefined {
+  return ALL_STORY_NODES.find((node) => node.id === id);
 }
 
 /** 幕分叉节点 ID 列表 */
 const FORK_NODE_IDS = ['act1_first_crisis', 'act2_fork', 'act3_choice'] as const;
+
+/** 90% 后的收束节点 */
+const CLOSING_NODE_IDS = ['act3_last_order', 'act3_season'] as const;
+
+/** 必须让玩家看到的幕分叉、收束与终局节点 */
+const REQUIRED_NODE_IDS = [
+  ...FORK_NODE_IDS,
+  ...CLOSING_NODE_IDS,
+  'end_echo',
+  'end_newgame_plus',
+] as const;
+
+export function isRequiredStoryNode(nodeId: string): boolean {
+  return (REQUIRED_NODE_IDS as readonly string[]).includes(nodeId);
+}
+
+export function isTerminalStoryNode(nodeId: string): boolean {
+  return nodeId === 'end_echo' || nodeId === 'end_newgame_plus';
+}
+
+export function pickTerminalStoryNode(state: GameState): GameEvent | null {
+  const storyLog = state.storyLog ?? [];
+  const node = ALL_STORY_NODES.find(
+    (candidate) =>
+      isTerminalStoryNode(candidate.id) &&
+      !hasRecordedNode(storyLog, candidate.id) &&
+      candidate.triggerWhen(state),
+  );
+  return node ? toGameEvent(node) : null;
+}
+
+function findRequiredStoryNode(state: GameState): StoryNodeDef | undefined {
+  const storyLog = state.storyLog ?? [];
+  for (const nodeId of REQUIRED_NODE_IDS) {
+    const node = getStoryNode(nodeId);
+    if (!node || hasRecordedNode(storyLog, node.id)) continue;
+    if (node.triggerWhen(state)) return node;
+  }
+  return undefined;
+}
+
+/** 是否还有必出剧情未完成；通关判定必须为这些节点让路 */
+export function hasPendingStoryBeat(state: GameState): boolean {
+  return findRequiredStoryNode(state) !== undefined;
+}
 
 /** 关系线节点 ID 列表（按优先级排序） */
 const RELATION_NODE_IDS = [
@@ -83,75 +133,36 @@ const RELATION_NODE_IDS = [
   'inner_pressure',
 ] as const;
 
-/** 关系线节点对应的关系方 */
-const RELATION_TARGET: Record<string, RelationId> = {
-  sup_short_ship: 'supplier',
-  sup_exclusive: 'supplier',
-  plat_policy: 'platform',
-  plat_audit: 'platform',
-  buy_defect: 'buyers',
-  buy_fans: 'buyers',
-  riv_pricewar: 'rivals',
-  riv_poach: 'rivals',
-  inner_pressure: 'inner',
-  inner_support: 'inner',
-};
-
-/** 幕分叉节点 ID 与对应 flag 的映射 */
-const FORK_FLAG_MAP: Record<string, string> = {
-  act1_first_crisis: 'act1_crisis_done',
-  act2_fork: 'act2_route_chosen',
-  act3_choice: 'act3_final_choice',
-};
-
 /** 选取当日剧情节点（在随机事件判定之前调用） */
 export function pickStoryNode(state: GameState): GameEvent | null {
-  const progress = getProgress(state);
   const currentAct = getCurrentAct(state);
-  const storyFlags = state.storyFlags ?? {};
   const storyLog = state.storyLog ?? [];
 
-  // 0) 开场节点（D1，按身份）
-  if (state.player.day === 1 && currentAct === 1) {
-    const openingNode = ALL_STORY_NODES.find((n) => n.id.startsWith('open_') && n.triggerWhen(state));
-    if (openingNode && !isOnCooldown(state, openingNode.id)) {
+  // 开场节点在首次推进时触发；initNewGame 保持 playing，避免启动流程被弹窗截断。
+  if (state.player.day <= 2 && currentAct === 1) {
+    const openingNode = ALL_STORY_NODES.find(
+      (node) => node.id.startsWith('open_') && node.triggerWhen(state),
+    );
+    if (openingNode && !hasRecordedNode(storyLog, openingNode.id)) {
       return toGameEvent(openingNode);
     }
   }
 
+  // 幕末分叉跨幕保留：阈值落在下一幕起点，必须等玩家做出选择，不能被幕号或上限吞掉。
+  const requiredNode = findRequiredStoryNode(state);
+  if (requiredNode) return toGameEvent(requiredNode);
+
   if (currentAct === 4) {
-    // 尾声节点
-    const endNode = ALL_STORY_NODES.find((n) => n.act === 4 && n.triggerWhen(state));
+    const endNode = ALL_STORY_NODES.find(
+      (node) => node.act === 4 && node.triggerWhen(state) && !hasRecordedNode(storyLog, node.id),
+    );
     return endNode ? toGameEvent(endNode) : null;
   }
 
-  // 1) 幕末分叉优先：越过阈值且未触发 → 必出
-  for (const forkId of FORK_NODE_IDS) {
-    const fork = getForkNode(forkId);
-    if (!fork || fork.act !== currentAct) continue;
-
-    const flagKey = FORK_FLAG_MAP[forkId];
-    if (flagKey && storyFlags[flagKey]) continue;
-    if (!fork.triggerWhen(state)) continue;
-    if (countNodesInAct(storyLog, currentAct) >= MAX_NODES_PER_ACT) continue;
-    return toGameEvent(fork);
-  }
-
-  // 2) 关系线：trust 进入极端区间且本幕未达上限
+  // 关系线：trust 进入极端区间且本幕未达上限
   for (const relId of RELATION_NODE_IDS) {
     const node = ALL_STORY_NODES.find((n) => n.id === relId);
     if (!node || node.act !== currentAct) continue;
-    if (isOnCooldown(state, node.id)) continue;
-    if (!node.triggerWhen(state)) continue;
-    if (countNodesInAct(storyLog, currentAct) >= MAX_NODES_PER_ACT) continue;
-    return toGameEvent(node);
-  }
-
-  // 3) 其他收束节点（act3_last_order, act3_season）
-  for (const node of ALL_STORY_NODES) {
-    if (node.act !== currentAct) continue;
-    if (FORK_NODE_IDS.includes(node.id as typeof FORK_NODE_IDS[number])) continue;
-    if (RELATION_NODE_IDS.includes(node.id as typeof RELATION_NODE_IDS[number])) continue;
     if (isOnCooldown(state, node.id)) continue;
     if (!node.triggerWhen(state)) continue;
     if (countNodesInAct(storyLog, currentAct) >= MAX_NODES_PER_ACT) continue;
@@ -171,7 +182,7 @@ export function recordStoryChoice(
     day: state.player.day,
     nodeId,
     choiceId,
-    act: getCurrentAct(state) as 1 | 2 | 3,
+    act: getCurrentAct(state),
     snapshot: {
       netWorth: computeNetWorth(state),
       reputation: state.player.reputation,
@@ -196,15 +207,13 @@ function computeNetWorth(state: GameState): number {
 export function updatePreview(state: GameState): GameState {
   const progress = getProgress(state);
   const currentAct = getCurrentAct(state);
-  const storyFlags = state.storyFlags ?? {};
+  const storyLog = state.storyLog ?? [];
 
   // 检查是否有即将触发的幕末分叉
   for (const forkId of FORK_NODE_IDS) {
-    const fork = getForkNode(forkId);
+    const fork = getStoryNode(forkId);
     if (!fork || fork.act !== currentAct) continue;
-
-    const flagKey = FORK_FLAG_MAP[forkId];
-    if (flagKey && storyFlags[flagKey]) continue;
+    if (hasRecordedNode(storyLog, fork.id)) continue;
 
     const boundary = ACT_BOUNDARIES[fork.act - 1];
     const daysUntilBoundary = Math.ceil((boundary - progress) * (state.goal?.day ?? 180));
@@ -243,6 +252,20 @@ function getForkPreviewHint(nodeId: string): string {
   return hints[nodeId] ?? '';
 }
 
+/** 判断规则在目标日是否生效；untilDay 是首个不再生效的目标日。 */
+export function isRuleActive(
+  state: GameState,
+  kind: RuleEffect['kind'],
+  scope?: 'affiliate' | 'marketing',
+  day = state.player.day,
+): boolean {
+  return (state.activeRules ?? []).some((rule) => {
+    if (rule.kind !== kind || rule.untilDay <= day) return false;
+    if (rule.kind === 'action_lock') return scope === undefined || rule.scope === scope;
+    return true;
+  });
+}
+
 /** 清理过期的规则效果 */
 export function cleanupExpiredRules(state: GameState): GameState {
   const today = state.player.day;
@@ -261,6 +284,7 @@ export function getActiveRuleMults(state: GameState): {
   const eventProbMults: Record<string, number> = {};
 
   for (const rule of state.activeRules ?? []) {
+    if (rule.untilDay <= state.player.day) continue;
     if (rule.kind === 'cost_mult') {
       costMult[rule.key] *= rule.mult;
     } else if (rule.kind === 'traffic_mult') {

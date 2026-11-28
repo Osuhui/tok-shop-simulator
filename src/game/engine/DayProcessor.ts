@@ -12,17 +12,19 @@ import type { GameState, Order } from '../types';
 import type { DailyFinanceReport } from '../systems/FinanceSystem';
 import { SourcingSystem } from '../systems/SourcingSystem';
 import { LogisticsSystem } from '../systems/LogisticsSystem';
-import { FinanceSystem } from '../systems/FinanceSystem';
+import { FinanceSystem, applyInvestorShare, buildReport } from '../systems/FinanceSystem';
 import { advanceCertificatesProcessor } from '../systems/TaskSystem';
 import { taxProcessor } from '../systems/TaxSystem';
 import { competitionProcessor } from '../systems/CompetitionSystem';
 import { reputationProcessor } from '../systems/ReputationSystem';
 import { employeeProcessor } from '../systems/EmployeeSystem';
+import { customerServiceProcessor } from '../systems/CustomerInteractionSystem';
 import { marketingProcessor } from '../systems/MarketingSystem';
 import { loanProcessor } from '../systems/LoanSystem';
 import { sourcingProcessor } from '../systems/SourcingTrendSystem';
 import { achievementProcessor } from '../systems/AchievementSystem';
 import { cleanupExpiredInsights } from '../systems/MarketResearchSystem';
+import { claimOnboardingReward } from '../systems/OnboardingSystem';
 import { addCash, ledgerForDay, summarizeLedger, operatingRevenue, round2 } from './cash';
 import { cleanupExpiredRules, updatePreview } from './StoryDirector';
 
@@ -44,6 +46,11 @@ export interface DayContext {
 
 /** 每日处理器：接收并传播 DayContext 的纯函数 */
 export type DayProcessor = (ctx: DayContext, day: number) => DayContext;
+
+const storyRuleCleanupProcessor: DayProcessor = (ctx) => ({
+  ...ctx,
+  state: cleanupExpiredRules(ctx.state),
+});
 
 const arrivalsProcessor: DayProcessor = (ctx) => ({
   ...ctx,
@@ -69,8 +76,8 @@ const overdueProcessor: DayProcessor = (ctx) => {
     o.status === 'pending' && ctx.day > o.deadline ? { ...o, status: 'cancelled' as const } : o,
   );
   let state: GameState = { ...ctx.state, orders };
-  // 新手宽容期：前 3 单完成前免逾期罚款（第一课不"被系统惩罚"）
-  const newbieGrace = ctx.state.player.totalOrdersCompleted < 3;
+  // 新手宽容期：前 5 单完成前 或 开业前 7 天免逾期罚款（第一课不"被系统惩罚"）
+  const newbieGrace = ctx.state.player.totalOrdersCompleted < 5 || ctx.day <= 7;
   if (overdueOrders.length > 0 && !newbieGrace && totalPenalty > 0) {
     state = addCash(state, -totalPenalty, 'fine', { day: ctx.day, label: '逾期罚款' });
   }
@@ -139,7 +146,10 @@ const playerUpdateProcessor: DayProcessor = (ctx) => {
   const player = {
     ...p,
     day: ctx.day,
-    healthScore: clamp(p.healthScore - ctx.overdueCount * 0.2, 0, 5),
+    healthScore: clamp(
+      p.healthScore - ctx.overdueCount * 0.2 + (ctx.overdueCount === 0 ? 0.1 : 0),
+      0, 5,
+    ),
     totalRevenue: round2(p.totalRevenue + summary.orderPayments),
     totalFines: round2(p.totalFines + (summary.expenses.fine ?? 0)),
     reputation: clamp(p.reputation + (ctx.overdueCount > 0 ? -5 : 1), 0, 100),
@@ -154,12 +164,16 @@ const playerUpdateProcessor: DayProcessor = (ctx) => {
   };
 };
 
+const onboardingRewardProcessor: DayProcessor = (ctx) => ({
+  ...ctx,
+  state: claimOnboardingReward(ctx.state, ctx.day),
+});
+
 /** 故事线：清理过期规则、更新预告 */
-const storyDirectorProcessor: DayProcessor = (ctx) => {
-  let state = cleanupExpiredRules(ctx.state);
-  state = updatePreview(state);
-  return { ...ctx, state };
-};
+const storyDirectorProcessor: DayProcessor = (ctx) => ({
+  ...ctx,
+  state: updatePreview(ctx.state),
+});
 
 /** 选品研究：清理过期的洞察和增益 */
 const insightCleanupProcessor: DayProcessor = (ctx) => ({
@@ -177,6 +191,7 @@ interface ProcessorGroup {
 
 /** 核心处理器组：每帧必须执行（影响订单、财务、玩家状态、每日逻辑） */
 const CORE_PROCESSORS: DayProcessor[] = [
+  storyRuleCleanupProcessor,
   arrivalsProcessor,
   orderStatusProcessor,
   overdueProcessor,
@@ -188,9 +203,11 @@ const CORE_PROCESSORS: DayProcessor[] = [
   taxProcessor,
   reputationProcessor,
   employeeProcessor,
+  customerServiceProcessor,
   marketingProcessor,
   loanProcessor,
   advanceCertificatesProcessor,
+  onboardingRewardProcessor,
   storyDirectorProcessor,
 ];
 
@@ -216,7 +233,7 @@ export interface ProcessorPerformance {
 }
 
 /** 性能监控状态 */
-let performanceMonitor: Map<string, ProcessorPerformance> = new Map();
+const performanceMonitor: Map<string, ProcessorPerformance> = new Map();
 let enablePerformanceMonitoring = false;
 
 /** 启用/禁用性能监控 */
@@ -247,7 +264,7 @@ export const DAY_PROCESSORS: DayProcessor[] = [
 /** 运行一整天，返回推进后的 DayContext（state 已含当日全部变更，newOrders 尚未并入 orders） */
 export function runDay(state: GameState, day: number): DayContext {
   const ctx: DayContext = {
-    state,
+    state: { ...state, player: { ...state.player, day } },
     day,
     newOrders: [],
     report: null,
@@ -284,6 +301,21 @@ export function runDay(state: GameState, day: number): DayContext {
         totalExecutions: (existing?.totalExecutions ?? 0) + 1,
       });
     }
+  }
+
+  // 日报必须在所有会改变现金的 processor 完成后聚合，否则工资、运费、
+  // 营销续费和贷款罚息不会进入 report，first_loss 也会读到中途快照。
+  result = { ...result, state: applyInvestorShare(result.state, day) };
+  const finalSummary = summarizeLedger(ledgerForDay(result.state, day));
+  result = { ...result, report: buildReport(day, finalSummary) };
+  if (finalSummary.netProfit < 0 && !result.state.storyFlags.first_loss) {
+    result = {
+      ...result,
+      state: {
+        ...result.state,
+        storyFlags: { ...result.state.storyFlags, first_loss: true },
+      },
+    };
   }
 
   // playerUpdateProcessor 必须每帧执行（在最後）

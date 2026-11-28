@@ -152,7 +152,7 @@ export const EVENTS: GameEvent[] = [
         failEffects: [],
       },
     ],
-    cooldownDays: 10,
+    cooldownDays: 25,
   },
   {
     id: 'evt_competitor_attack',

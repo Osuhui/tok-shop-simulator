@@ -63,6 +63,7 @@ export type GameCommand =
   // 故事线新增指令（附录 C.2.2）
   | { type: 'flag'; id: string; value?: boolean; description?: string }
   | { type: 'rule'; rule: RuleEffect; description?: string }
+  | { type: 'pact'; pact: Omit<Pact, 'sinceDay'>; description?: string }
   | { type: 'relation'; target: RelationId; delta: number; tag?: string; description?: string };
 
 /** 游戏速度 */
@@ -191,7 +192,9 @@ export type CashKind =
   | 'fine'
   | 'certificate'
   | 'upgrade'
+  | 'customerService'
   | 'eventExpense'
+  | 'investorShare'
   | 'otherExpense'
   // 融资
   | 'loanIn'
@@ -482,6 +485,7 @@ export interface Review {
   replyType?: ReplyOptionType;
   /** 回复日期 */
   repliedAt?: number;
+  replySource?: 'player' | 'employee';
 }
 
 // ============================================================
@@ -522,6 +526,8 @@ export interface Notification {
   message: string;
   type: 'info' | 'warning' | 'success' | 'danger';
   timestamp: number;
+  /** 游戏天数；系统通知用于节流与展示，旧存档可能缺失 */
+  day?: number;
   read: boolean;
 }
 
@@ -572,7 +578,7 @@ export interface StoryLogEntry {
   day: number;
   nodeId: string;
   choiceId: string;
-  act: 1 | 2 | 3;
+  act: 1 | 2 | 3 | 4;
   snapshot: { netWorth: number; reputation: number; gold: number };
 }
 
@@ -634,6 +640,7 @@ export interface GameState {
   reviews: Review[];                        // 评价 / 复购
   carrierId: CarrierId;                     // 当前物流承运商
   onboardingRewardClaimed?: boolean;          // 新手引导完成奖励（$500）是否已发放（可选，缺省视为未发）
+  lastInventoryWarning?: number;              // 上次库存预警的游戏天数（用于节流，每5天最多一次）
   season: number;                           // 当前季节索引（由天数推导）
   hotCategories: ProductCategory[];         // 当季热门品类（趋势 / 季节驱动）
   identityId?: IdentityId;
@@ -682,6 +689,17 @@ export const INITIAL_PLAYER_STATE: PlayerState = {
   totalRevenue: 0,
   totalFines: 0,
 };
+
+/** 关系账本初始值（5 方 × trust=0 / 空标签）——开局、存档补全、测试夹具共用一份定义 */
+export function createInitialRelations(): Record<RelationId, RelationState> {
+  return {
+    supplier: { trust: 0, tags: [] },
+    platform: { trust: 0, tags: [] },
+    buyers: { trust: 0, tags: [] },
+    rivals: { trust: 0, tags: [] },
+    inner: { trust: 0, tags: [] },
+  };
+}
 
 export const SPEED_LABELS: Record<GameSpeed, string> = {
   pause: '⏸️ 暂停',

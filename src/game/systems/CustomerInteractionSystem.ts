@@ -2,7 +2,35 @@
 // 客户互动系统：评价回复、声誉影响、复购率提升
 // ============================================================
 import type { GameState, Review, ReplyOptionType, ReplyEffect } from '../types';
-import { round2, addCash } from '../engine/cash';
+import { addCash } from '../engine/cash';
+import type { DayProcessor } from '../engine/DayProcessor';
+import { appendNotification } from './NotificationSystem';
+
+export const REVIEW_GRACE_DAYS = 3;
+export const REVIEWS_PER_REPUTATION_PENALTY = 10;
+export const MAX_DAILY_REVIEW_PENALTY = 2;
+export const CS_DAILY_REPLY_CAPACITY = 8;
+const CS_MAX_LEVEL_BONUS = 4;
+
+export function getCustomerServiceCapacity(state: GameState): number {
+  const csCount = state.employees.filter((employee) => employee.role === 'cs').length;
+  const levelBonus = Math.min(
+    CS_MAX_LEVEL_BONUS,
+    Math.max(0, Math.floor((state.player.shopLevel - 2) / 2) * 2),
+  );
+  return csCount * (CS_DAILY_REPLY_CAPACITY + levelBonus);
+}
+
+export interface ReviewBacklog {
+  unrepliedCount: number;
+  overdueNegativeCount: number;
+  dailyReputationPenalty: number;
+  nextThreshold: number;
+  csReplyCapacity: number;
+  csRepliedToday: number;
+  recentDailyInflow: number;
+  projectedDailyChange: number;
+}
 
 /** 回复选项定义 */
 interface ReplyOption {
@@ -66,6 +94,8 @@ export function replyToReview(
   state: GameState,
   reviewId: string,
   replyType: ReplyOptionType,
+  replySource: Review['replySource'] = 'player',
+  day: number = state.player.day,
 ): { success: boolean; error?: string; state: GameState } {
   const review = state.reviews.find(r => r.id === reviewId);
   if (!review) {
@@ -92,10 +122,10 @@ export function replyToReview(
     return { success: false, error: '资金不足', state };
   }
 
-  // 扣除成本
+  // 扣除成本（优惠券等）——必须走封闭的 CashKind 科目，否则账本恒等式失效
   let newState = state;
   if (effect.cost > 0) {
-    newState = addCash(newState, -effect.cost, `reply_cost_${reviewId}`);
+    newState = addCash(newState, -effect.cost, 'customerService', { label: `回复评价：${option.label}` });
   }
 
   // 更新评价
@@ -103,7 +133,8 @@ export function replyToReview(
     ...review,
     reply: option.label,
     replyType,
-    repliedAt: state.player.day,
+    repliedAt: day,
+    replySource,
   };
 
   const updatedReviews = newState.reviews.map(r => r.id === reviewId ? updatedReview : r);
@@ -127,6 +158,98 @@ export function replyToReview(
 export function getUnrepliedReviews(state: GameState): number {
   return state.reviews.filter(r => !r.reply).length;
 }
+
+export function analyzeReviewBacklog(state: GameState, day: number = state.player.day): ReviewBacklog {
+  const unreplied = state.reviews.filter((review) => !review.reply);
+  const overdueNegativeCount = unreplied.filter(
+    (review) => review.sentiment === 'negative' && day - review.day >= REVIEW_GRACE_DAYS,
+  ).length;
+  const csReplyCapacity = getCustomerServiceCapacity(state);
+  const csRepliedToday = state.reviews.filter(
+    (review) => review.replySource === 'employee' && review.repliedAt === day,
+  ).length;
+  const recentReviewCount = state.reviews.filter(
+    (review) => review.day <= day && review.day > day - 7,
+  ).length;
+  const recentDailyInflow = recentReviewCount / 7;
+  return {
+    unrepliedCount: unreplied.length,
+    overdueNegativeCount,
+    dailyReputationPenalty: Math.min(
+      MAX_DAILY_REVIEW_PENALTY,
+      Math.floor(overdueNegativeCount / REVIEWS_PER_REPUTATION_PENALTY),
+    ),
+    nextThreshold: (Math.floor(overdueNegativeCount / REVIEWS_PER_REPUTATION_PENALTY) + 1)
+      * REVIEWS_PER_REPUTATION_PENALTY,
+    csReplyCapacity,
+    csRepliedToday,
+    recentDailyInflow,
+    projectedDailyChange: recentDailyInflow - csReplyCapacity,
+  };
+}
+
+const AUTO_REPLY_TYPES: Record<Review['sentiment'], ReplyOptionType> = {
+  negative: 'apologize',
+  neutral: 'thank_you',
+  positive: 'invite_return',
+};
+
+const BACKLOG_WARNING_TITLE = '💬 差评回复积压';
+
+export function customerServiceProcessorFn(state: GameState, day: number): GameState {
+  let next = state;
+  const capacity = getCustomerServiceCapacity(state);
+
+  if (capacity > 0) {
+    const sentimentPriority: Record<Review['sentiment'], number> = { negative: 0, neutral: 1, positive: 2 };
+    const queue = state.reviews
+      .filter((review) => !review.reply)
+      .sort((a, b) =>
+        sentimentPriority[a.sentiment] - sentimentPriority[b.sentiment] || a.day - b.day,
+      );
+
+    for (const review of queue.slice(0, capacity)) {
+      const result = replyToReview(next, review.id, AUTO_REPLY_TYPES[review.sentiment], 'employee', day);
+      if (result.success) next = result.state;
+    }
+  }
+
+  const backlog = analyzeReviewBacklog(next, day);
+  if (backlog.dailyReputationPenalty > 0) {
+    next = {
+      ...next,
+      player: {
+        ...next.player,
+        reputation: Math.max(0, next.player.reputation - backlog.dailyReputationPenalty),
+      },
+    };
+
+    const lastWarningDay = next.notifications
+      .filter((notification) => notification.title === BACKLOG_WARNING_TITLE && notification.day !== undefined)
+      .reduce((latest, notification) => Math.max(latest, notification.day!), -Infinity);
+    if (day - lastWarningDay >= 5) {
+      next = {
+        ...next,
+        notifications: appendNotification(next.notifications, {
+          id: `notif-review-backlog-${day}`,
+          title: BACKLOG_WARNING_TITLE,
+          message: `${backlog.overdueNegativeCount} 条差评满 ${REVIEW_GRACE_DAYS} 天未回复，今日额外损失 ${backlog.dailyReputationPenalty} 点声誉。优先回复差评，或雇佣客服；客服基础产能为每人 ${CS_DAILY_REPLY_CAPACITY} 条，并随店铺等级提升。`,
+          type: 'warning',
+          timestamp: day,
+          day,
+          read: false,
+        }),
+      };
+    }
+  }
+
+  return next;
+}
+
+export const customerServiceProcessor: DayProcessor = (ctx) => ({
+  ...ctx,
+  state: customerServiceProcessorFn(ctx.state, ctx.day),
+});
 
 /** 获取最近的评价（按日期倒序） */
 export function getRecentReviews(state: GameState, limit: number = 10): Review[] {

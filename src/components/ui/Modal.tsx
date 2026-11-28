@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 interface ModalProps {
@@ -9,6 +9,8 @@ interface ModalProps {
   maxWidth?: string;
 }
 
+const modalStack: React.MutableRefObject<(() => void) | null>[] = [];
+
 export const Modal: React.FC<ModalProps> = ({
   isOpen,
   onClose,
@@ -16,13 +18,25 @@ export const Modal: React.FC<ModalProps> = ({
   children,
   maxWidth = 'max-w-lg',
 }) => {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
+    if (!isOpen) return;
+    modalStack.push(onCloseRef);
     const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key !== 'Escape') return;
+      if (modalStack.length > 0 && modalStack[modalStack.length - 1] === onCloseRef) {
+        onCloseRef.current();
+      }
     };
-    if (isOpen) window.addEventListener('keydown', handleEsc);
-    return () => window.removeEventListener('keydown', handleEsc);
-  }, [isOpen, onClose]);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      window.removeEventListener('keydown', handleEsc);
+      const idx = modalStack.indexOf(onCloseRef);
+      if (idx !== -1) modalStack.splice(idx, 1);
+    };
+  }, [isOpen]);
 
   return (
     <AnimatePresence>

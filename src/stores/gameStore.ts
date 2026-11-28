@@ -10,20 +10,15 @@ import type {
   RegionId,
   Notification,
   IdentityId,
-  DifficultyId,
-  ProductCategory,
-  Certificate,
   CertId,
-  Loan,
   LoanType,
   EmployeeRole,
   CampaignType,
   Promotion,
   CarrierId,
   GameCommand,
-  CashEntry,
 } from '../game/types';
-import { INITIAL_PLAYER_STATE } from '../game/types';
+import { createInitialRelations } from '../game/types';
 import { GameLoop } from '../game/engine/GameLoop';
 import { SourcingSystem, purchaseDiscount } from '../game/systems/SourcingSystem';
 import { getActiveBuffMults, conductResearch as conductResearchFn } from '../game/systems/MarketResearchSystem';
@@ -31,42 +26,59 @@ import { replyToReview } from '../game/systems/CustomerInteractionSystem';
 import { ListingSystem } from '../game/systems/ListingSystem';
 import { AffiliateSystem } from '../game/systems/AffiliateSystem';
 import { ship as shipFulfillment } from '../game/systems/Fulfillment';
-import { calculateSellPrice } from '../game/engine/formulas';
+import { calculateSellPrice, getSellingPriceRange, isValidSellingPrice } from '../game/engine/formulas';
 import { RegionSystem } from '../game/systems/RegionSystem';
 import { getRegionConfig } from '../game/data/regions';
 import { applyUpgrade } from '../game/systems/ShopSystem';
-import { createInitialTax } from '../game/systems/TaxSystem';
-import { createInitialCompetitors } from '../game/systems/CompetitionSystem';
-import { createInitialEmployees, hireEmployee as hireEmployeeFn } from '../game/systems/EmployeeSystem';
+import { analyzeStock } from '../game/systems/StockAlert';
+import { appendNotification } from '../game/systems/NotificationSystem';
+import { FEATURE_LEVEL, levelRequiredMessage } from '../game/systems/featureGates';
+import { hireEmployee as hireEmployeeFn } from '../game/systems/EmployeeSystem';
 import { fileTax as fileTaxFn } from '../game/systems/TaxSystem';
 import { startCertificateApplication } from '../game/systems/TaskSystem';
 import { takeLoan as takeLoanFn, repayLoan as repayLoanFn } from '../game/systems/LoanSystem';
 import { startCampaign as startCampaignFn } from '../game/systems/MarketingSystem';
 import { selectCarrier as selectCarrierFn } from '../game/systems/CarriersSystem';
-import { addCash, round2 } from '../game/engine/cash';
+import { addCash, ledgerForDay, round2, summarizeLedger } from '../game/engine/cash';
 import { IDENTITIES } from '../game/data/identities';
-import { DIFFICULTIES } from '../game/data/difficulties';
-import { GOALS } from '../game/data/goals';
 import { OPENING_CHAIN_ID } from '../game/data/storyChains';
 import { ACHIEVEMENTS } from '../game/data/achievements';
-import { seasonForDay } from '../game/data/seasonConfig';
 import { CERT_DEFINITION_MAP } from '../game/data/certificates';
 import { SaveSystem } from '../game/systems/SaveSystem';
-import { createInitialAchievements } from '../game/systems/AchievementSystem';
 import { createInitialMetricsHistory } from '../game/systems/MetricsSystem';
 import { audioManager } from '../utils/audio';
 import { getProduct } from '../game/data/products';
-import { getInfluencer, INFLUENCERS as INFLUENCERS_DATA } from '../game/data/influencers';
+import { getInfluencer } from '../game/data/influencers';
 import { EVENTS } from '../game/data/events';
 import { tryTriggerEvent, driveChainEvent, resolveEventChoice } from '../game/engine/EventEngine';
-import { pickStoryNode, recordStoryChoice } from '../game/engine/StoryDirector';
+import {
+  pickStoryNode,
+  recordStoryChoice,
+  hasPendingStoryBeat,
+  isRequiredStoryNode,
+  pickTerminalStoryNode,
+  isRuleActive,
+} from '../game/engine/StoryDirector';
 import { ALL_STORY_NODES } from '../game/data/storyNodes';
 import { applyCommands } from '../game/engine/EffectBus';
 import { runDay } from '../game/engine/DayProcessor';
 import { nextCooldownDay } from '../game/engine/StoryEngine';
 import { isShopOpen, getRequiredCertIds, getMissingCerts } from '../game/systems/OpeningSystem';
+import { generateInitialState, type NewGameOptions } from '../game/stateFactory';
 import { fxBus } from '../game/fxBus';
-import type { GameEvent } from '../game/types';
+import type { GameEvent, GamePhase } from '../game/types';
+
+/**
+ * 事件/结算期间禁止操作的统一提示。
+ * 含糊的"当前不可操作"会让人以为按钮坏了——玩家不知道是先有事件没处理，
+ * 还是游戏已经结束（Round 11 §6.5）。
+ */
+export function actionBlockedMessage(phase: GamePhase): string {
+  if (phase === 'event') return '事件处理中，请先完成当前事件';
+  if (phase === 'gameOver') return '本局已结束，请查看结算报告';
+  if (phase === 'victory') return '本局目标已达成，请查看结算报告';
+  return '当前不可操作';
+}
 
 interface GameStore extends GameState {
   // 时间
@@ -85,7 +97,7 @@ interface GameStore extends GameState {
 
   // 上架 & 合规
   checkAndListProduct: (productId: string, title: string) => { passed: boolean; violations: string[]; penaltyLevel: string };
-  updateSellingPrice: (productId: string, warehouseType: 'self' | 'overseas', newPrice: number) => void;
+  updateSellingPrice: (productId: string, warehouseType: 'self' | 'overseas', newPrice: number) => { success: boolean; error?: string };
 
   // 达人合作
   initiateAffiliate: (influencerId: string, productId: string, commission: number) => { success: boolean; message: string; ordersCount: number };
@@ -98,7 +110,7 @@ interface GameStore extends GameState {
   switchRegion: (regionId: RegionId) => { success: boolean; message: string };
 
   // 店铺升级
-  upgradeShop: () => void;
+  upgradeShop: () => { success: boolean; message: string };
 
   // 税务
   fileTax: () => { success: boolean; message: string };
@@ -136,8 +148,11 @@ interface GameStore extends GameState {
   deleteSave: (slot: number) => Promise<boolean>;
 
   // 通知
-  addNotification: (title: string, message: string, type: Notification['type']) => void;
+  addNotification: (title: string, message: string, type: Notification['type'], day?: number) => void;
   markNotificationRead: (id: string) => void;
+
+  /** 教学层：标记"看过归因报告"（流程地图第 14 步的完成判定） */
+  markEndReportViewed: () => void;
 
   // 事件
   activeEvent: GameEvent | null;
@@ -145,124 +160,8 @@ interface GameStore extends GameState {
   dismissEvent: () => void;
 }
 
-type NewGameOptions = {
-  identityId?: IdentityId;
-  difficultyId?: DifficultyId;
-  region?: RegionId;
-  mainCategory?: ProductCategory;
-};
-
-function generateInitialState(opts: NewGameOptions = {}): GameState {
-  const identityId = opts.identityId ?? 'entrepreneur';
-  const difficultyId = opts.difficultyId ?? 'normal';
-  const identity = IDENTITIES[identityId];
-  const difficulty = DIFFICULTIES[difficultyId];
-  const region = opts.region ?? INITIAL_PLAYER_STATE.currentRegion;
-  const goal = GOALS[difficultyId];
-
-  const player = {
-    ...INITIAL_PLAYER_STATE,
-    gold: Math.round(identity.startGold * difficulty.startGoldMultiplier),
-    shopLevel: identity.startShopLevel,
-    reputation: identity.startReputation,
-    currentRegion: region,
-  };
-
-  // 身份自带资质 -> 直接 active
-  const certificates: Certificate[] = identity.preownedCerts.map((id) => {
-    const def = CERT_DEFINITION_MAP[id];
-    return {
-      id: def.id,
-      name: def.name,
-      layer: def.layer,
-      region: def.region,
-      cost: def.cost,
-      leadTimeDays: def.leadTimeDays,
-      status: 'active' as const,
-      unlocks: def.unlocks,
-    };
-  });
-
-  // 身份启动贷款
-  const loans: Loan[] = [];
-  const startLedger: CashEntry[] = [];
-  if (identity.loan) {
-    loans.push({
-      id: 'loan-init',
-      type: 'payday',
-      principal: identity.loan.amount,
-      repayAmount: identity.loan.repay,
-      dueDay: identity.loan.dueInDays,
-      takenDay: 0,
-    });
-    player.gold += identity.loan.amount;
-    startLedger.push({ day: 0, kind: 'loanIn', amount: identity.loan.amount, label: '身份启动贷款' });
-  }
-
-  // 初始库存开局即上架：自然流量生成本就受 isShopOpen 门控（FinanceSystem.generateOrganicOrders），
-  // 店未开不来单、开了立刻来单——保证 normal/hard「办证开业」后绝不卡在「有货却无单」的死胡同。
-  // 新采购到的货仍默认未上架（SourcingSystem），保留「上架开张」机制与教学。
-  const initiallyListed = true;
-
-  return {
-    player,
-    inventory: [
-      { productId: 'prod_stanup_cup', quantity: 30, inboundQuantity: 0, warehouseType: 'self', isListed: initiallyListed },
-      { productId: 'prod_novelty_snacks', quantity: 50, inboundQuantity: 0, warehouseType: 'self', isListed: initiallyListed },
-      { productId: 'prod_resistance_bands', quantity: 20, inboundQuantity: 0, warehouseType: 'self', isListed: initiallyListed },
-    ],
-    orders: [],
-    influencers: [...INFLUENCERS_DATA],
-    gameSpeed: '1x',
-    gamePhase: 'menu',
-    activePanel: null,
-    activeScene: 'office',
-    todayRevenue: 0,
-    todayExpenses: 0,
-    todayOrdersCount: 0,
-    notifications: [],
-    certificates,
-    eventCooldowns: {},
-    competitors: createInitialCompetitors(region),
-    competitionPressure: 1,
-    employees: createInitialEmployees(),
-    tax: createInitialTax(),
-    campaigns: [],
-    promotions: [],
-    marketInsights: [],
-    insightBuffs: [],
-    loans,
-    reviews: [],
-    carrierId: 'rabbit',
-    season: 0,
-    hotCategories: seasonForDay(0).hotCategories,
-    identityId,
-    difficultyId,
-    mainCategory: opts.mainCategory,
-    goal,
-    achievements: createInitialAchievements(),
-    metricsHistory: createInitialMetricsHistory(),
-    // 需开业证件的难度（normal/hard）开局先走"筹备开店"剧情链引导办证；easy 直接开业走身份链
-    activeChainId: getRequiredCertIds(difficultyId).length > 0 ? OPENING_CHAIN_ID : IDENTITIES[identityId].storyChainId,
-    netWorthHistory: [],
-    onboardingRewardClaimed: false,
-    cashLedger: startLedger,
-    cashTotal: startLedger.reduce((sum, e) => sum + e.amount, 0),
-    // 故事线字段（附录 C.2.1）
-    storyFlags: {},
-    storyLog: [],
-    relations: {
-      supplier: { trust: 0, tags: [] },
-      platform: { trust: 0, tags: [] },
-      buyers: { trust: 0, tags: [] },
-      rivals: { trust: 0, tags: [] },
-      inner: { trust: 0, tags: [] },
-    },
-    pact: undefined,
-    activeRules: [],
-    upcoming: undefined,
-  };
-}
+// 开局状态构造的唯一实现在 game/stateFactory.ts；此处不再重复维护一份，
+// 避免"新增 GameState 字段只改了 store、忘了改测试/存档"的漏同步问题。
 
 /** 从 store 摘出纯数据字段：store 混有 action 函数，整体序列化（IndexedDB）/参与每日结算会携带函数。
  *  - 存档与 runDay 入参都走这里，避免函数混入状态（曾导致 autosave 持续 DataCloneError 静默失败） */
@@ -287,6 +186,9 @@ function pickGameState(store: GameState): GameState {
     employees: store.employees,
     tax: store.tax,
     campaigns: store.campaigns,
+    promotions: store.promotions ?? [],
+    marketInsights: store.marketInsights ?? [],
+    insightBuffs: store.insightBuffs ?? [],
     loans: store.loans,
     reviews: store.reviews,
     carrierId: store.carrierId,
@@ -299,6 +201,7 @@ function pickGameState(store: GameState): GameState {
     activeChainId: store.activeChainId,
     netWorthHistory: store.netWorthHistory,
     onboardingRewardClaimed: store.onboardingRewardClaimed,
+    lastInventoryWarning: store.lastInventoryWarning,
     achievements: store.achievements,
     metricsHistory: store.metricsHistory ?? createInitialMetricsHistory(),
     cashLedger: store.cashLedger ?? [],
@@ -306,13 +209,7 @@ function pickGameState(store: GameState): GameState {
     // 故事线字段
     storyFlags: store.storyFlags ?? {},
     storyLog: store.storyLog ?? [],
-    relations: store.relations ?? {
-      supplier: { trust: 0, tags: [] },
-      platform: { trust: 0, tags: [] },
-      buyers: { trust: 0, tags: [] },
-      rivals: { trust: 0, tags: [] },
-      inner: { trust: 0, tags: [] },
-    },
+    relations: store.relations ?? createInitialRelations(),
     pact: store.pact,
     activeRules: store.activeRules ?? [],
     upcoming: store.upcoming,
@@ -333,13 +230,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
     state.notifications = [{
       id: 'welcome',
       title: `欢迎，${identity.name}！`,
-      message: `你以「${identity.name}」的身份从${region.name}市场起步。初始资金 $${state.player.gold.toLocaleString()}，仓库中有一些初始库存。${
+      message: `你以「${identity.name}」的身份从${region.name}市场起步。初始资金 $${state.player.gold.toLocaleString()}，仓库中有一些初始库存。首批订单享受加速回款，最多等待 7 天；之后按区域正常账期。${
         getRequiredCertIds(state.difficultyId).length > 0
           ? '当前难度需要先到「办证」办齐开业证件，开业后才能上架接单！'
           : '打开"选品"采购商品，在"上架"中编辑标题，等待订单后去"物流"发货！'
       }`,
       type: 'info',
       timestamp: Date.now(),
+      day: 0,
       read: false,
     }];
     set({
@@ -347,6 +245,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       gameLoop: new GameLoop('1x'),
       activePanel: 'dashboard',
       activeScene: 'office',
+      activeEvent: null,
+      endReason: undefined,
     });
   },
 
@@ -387,9 +287,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const store = get();
     const product = getProduct(productId);
     if (!product) return { success: false, error: '商品不存在' };
-    // 等级解锁：Lv5 才能使用海外仓
-    if (warehouseType === 'overseas' && store.player.shopLevel < 5) {
-      return { success: false, error: '店铺等级不足（需要 Lv.5 才能使用海外仓）' };
+    if (isRuleActive(store, 'supply_block')) {
+      return { success: false, error: '供应链封锁中，暂时无法采购或补货' };
+    }
+    // 等级解锁：门槛与底部导航共用 FEATURE_LEVEL
+    if (warehouseType === 'overseas' && store.player.shopLevel < FEATURE_LEVEL.overseasWarehouse) {
+      return { success: false, error: levelRequiredMessage(FEATURE_LEVEL.overseasWarehouse, '才能使用海外仓') };
     }
 
     const result = SourcingSystem.purchase(
@@ -429,7 +332,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       day: store.player.day,
       label: `${product.name}×${quantity}`,
     });
-    set({ player: next.player, inventory: next.inventory, cashLedger: next.cashLedger });
+    set({ player: next.player, inventory: next.inventory, cashLedger: next.cashLedger, cashTotal: next.cashTotal });
     get().addNotification('采购成功', `已采购 ${quantity} 件 ${product.name}，预计 Day ${item.arrivalDay} 到货`, 'success');
     return { success: true };
   },
@@ -459,7 +362,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         healthScore: Math.max(0, Math.min(5, fined.player.healthScore + result.penaltyHealthScore)),
         totalFines: round2(fined.player.totalFines + result.penaltyGold),
       };
-      set({ player, cashLedger: fined.cashLedger });
+      set({ player, cashLedger: fined.cashLedger, cashTotal: fined.cashTotal });
       get().addNotification(
         '合规检测失败',
         `发现 ${result.violations.length} 个违规词，处罚等级: ${result.penaltyLevel}`,
@@ -485,15 +388,27 @@ export const useGameStore = create<GameStore>((set, get) => ({
   // === 调价 ===
   updateSellingPrice: (productId: string, warehouseType: 'self' | 'overseas', newPrice: number) => {
     const store = get();
+    const product = getProduct(productId);
+    const item = store.inventory.find((i) => i.productId === productId && i.warehouseType === warehouseType);
+    if (!product || !item) {
+      return { success: false, error: '商品或库存不存在' };
+    }
+    if (!isValidSellingPrice(product, store.player.currentRegion, newPrice)) {
+      const range = getSellingPriceRange(product, store.player.currentRegion);
+      const error = `售价必须在 $${range.min.toFixed(2)} 到 $${range.max.toFixed(2)} 之间`;
+      get().addNotification('调价失败', error, 'warning');
+      return { success: false, error };
+    }
+
+    const sellingPrice = round2(newPrice);
     const inventory = store.inventory.map(i =>
       i.productId === productId && i.warehouseType === warehouseType
-        ? { ...i, sellingPrice: newPrice }
+        ? { ...i, sellingPrice }
         : i
     );
     set({ inventory });
-    const product = getProduct(productId);
-    const productName = product?.name ?? productId;
-    get().addNotification('调价成功', `${productName} 售价已调整为 $${newPrice.toFixed(2)}`, 'success');
+    get().addNotification('调价成功', `${product.name} 售价已调整为 $${sellingPrice.toFixed(2)}`, 'success');
+    return { success: true };
   },
 
   // === 达人合作 ===
@@ -502,9 +417,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const influencer = getInfluencer(influencerId);
     const product = getProduct(productId);
     if (!influencer || !product) return { success: false, message: '达人或商品不存在', ordersCount: 0 };
+    if (isRuleActive(store, 'action_lock', 'affiliate')) {
+      return { success: false, message: '达人合作被剧情锁定，暂时无法发起', ordersCount: 0 };
+    }
     if (influencer.status === 'poached') return { success: false, message: `${influencer.name} 已被竞争对手挖角，无法合作`, ordersCount: 0 };
     // 等级解锁：Lv2 才能使用达人合作
-    if (store.player.shopLevel < 2) return { success: false, message: '店铺等级不足（需要 Lv.2）', ordersCount: 0 };
+    if (store.player.shopLevel < FEATURE_LEVEL.affiliate) return { success: false, message: levelRequiredMessage(FEATURE_LEVEL.affiliate), ordersCount: 0 };
     // 开业封锁：未开业的店铺不能承接达人合作（达人自带流量但店铺需先能履约）
     if (!isShopOpen(store)) return { success: false, message: '店铺尚未开业，暂不能发起达人合作', ordersCount: 0 };
 
@@ -547,8 +465,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       inventory: res.state.inventory,
       player: res.state.player,
       cashLedger: res.state.cashLedger,
+      cashTotal: res.state.cashTotal,
     });
-    get().addNotification('发货成功', `订单 ${orderId} 已发货，运费 $${res.shippingCost.toFixed(2)}`, 'success');
     fxBus.emit('ship', `📦 ${orderId} 已发出`);
 
     return { success: true, shippingCost: res.shippingCost };
@@ -557,7 +475,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   // === 区域 ===
   // 事件 / 破产等非 playing 阶段下，禁止任何状态变更（修复 BUG#6：事件暂停期间误操作）
   unlockRegion: (regionId: RegionId) => {
-    if (get().gamePhase !== 'playing') return { success: false, message: '当前不可操作' };
+    if (get().gamePhase !== 'playing') return { success: false, message: actionBlockedMessage(get().gamePhase) };
     const store = get();
     const result = RegionSystem.unlock(store.player, regionId);
     if (result.success) {
@@ -572,7 +490,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   switchRegion: (regionId: RegionId) => {
-    if (get().gamePhase !== 'playing') return { success: false, message: '当前不可操作' };
+    if (get().gamePhase !== 'playing') return { success: false, message: actionBlockedMessage(get().gamePhase) };
     const store = get();
     const result = RegionSystem.switchRegion(store.player, regionId);
     if (result.success) {
@@ -586,22 +504,29 @@ export const useGameStore = create<GameStore>((set, get) => ({
   // === 店铺升级 ===
   upgradeShop: () => {
     const store = get();
-    if (store.gamePhase !== 'playing') return; // BUG#6：事件/破产期间禁止操作
+    // BUG#6：事件/破产期间禁止操作。旧实现直接 return void，玩家点了毫无反应
+    // 也没有提示，只能自己猜（Round 11 §6.5）。
+    if (store.gamePhase !== 'playing') {
+      return { success: false, message: actionBlockedMessage(store.gamePhase) };
+    }
     const newState = applyUpgrade(store);
-    if (newState === store) return; // 条件不满足，无变化
+    if (newState === store) {
+      return { success: false, message: '升级条件尚未满足（营收 / 订单数 / 升级费用需同时达标）' };
+    }
     set(newState);
     fxBus.emit('levelup', `⬆️ 升级至 Lv.${newState.player.shopLevel}！`);
     get().addNotification('店铺升级', `恭喜！店铺已升级至 Lv.${newState.player.shopLevel}`, 'success');
+    return { success: true, message: `已升级至 Lv.${newState.player.shopLevel}` };
   },
 
   // === 税务 ===
   fileTax: () => {
     const store = get();
-    if (store.gamePhase !== 'playing') return { success: false, message: '当前不可操作' };
+    if (store.gamePhase !== 'playing') return { success: false, message: actionBlockedMessage(store.gamePhase) };
     if (store.tax.taxOwed <= 0) return { success: false, message: '当前没有应缴税款' };
     const paid = Math.round(store.tax.taxOwed * 100) / 100;
     const next = fileTaxFn(store, store.player.day);
-    set({ tax: next.tax, player: next.player, cashLedger: next.cashLedger });
+    set({ tax: next.tax, player: next.player, cashLedger: next.cashLedger, cashTotal: next.cashTotal });
     get().addNotification('税务申报', `已完成申报并缴纳 $${paid.toFixed(2)}，稽查风险已清零`, 'info');
     return { success: true, message: `已缴税 $${paid.toFixed(2)}` };
   },
@@ -609,21 +534,21 @@ export const useGameStore = create<GameStore>((set, get) => ({
   // === 贷款现金流 ===
   takeLoan: (type) => {
     const store = get();
-    if (store.gamePhase !== 'playing') return { success: false, message: '当前不可操作' };
+    if (store.gamePhase !== 'playing') return { success: false, message: actionBlockedMessage(store.gamePhase) };
     const { state: next, error } = takeLoanFn(store, type, store.player.day);
     if (error) return { success: false, message: error };
     const amount = Math.round((next.player.gold - store.player.gold) * 100) / 100;
-    set({ loans: next.loans, player: next.player, cashLedger: next.cashLedger });
+    set({ loans: next.loans, player: next.player, cashLedger: next.cashLedger, cashTotal: next.cashTotal });
     get().addNotification('贷款到账', `成功借款 $${amount.toLocaleString()}`, 'success');
     return { success: true, message: `借款 $${amount}` };
   },
   repayLoan: (loanId) => {
     const store = get();
-    if (store.gamePhase !== 'playing') return { success: false, message: '当前不可操作' };
+    if (store.gamePhase !== 'playing') return { success: false, message: actionBlockedMessage(store.gamePhase) };
     const { state: next, error } = repayLoanFn(store, loanId);
     if (error) return { success: false, message: error };
     const amount = Math.round((store.player.gold - next.player.gold) * 100) / 100;
-    set({ loans: next.loans, player: next.player, cashLedger: next.cashLedger });
+    set({ loans: next.loans, player: next.player, cashLedger: next.cashLedger, cashTotal: next.cashTotal });
     get().addNotification('贷款还款', `已偿还 $${amount.toLocaleString()}`, 'success');
     return { success: true, message: `还款 $${amount}` };
   },
@@ -631,13 +556,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
   // === 员工 ===
   hireEmployee: (role) => {
     const store = get();
-    if (store.gamePhase !== 'playing') return { success: false, message: '当前不可操作' };
+    if (store.gamePhase !== 'playing') return { success: false, message: actionBlockedMessage(store.gamePhase) };
     // 等级解锁：Lv4 才能雇佣员工
-    if (store.player.shopLevel < 4) return { success: false, message: '店铺等级不足（需要 Lv.4）' };
+    if (store.player.shopLevel < FEATURE_LEVEL.hire) return { success: false, message: levelRequiredMessage(FEATURE_LEVEL.hire) };
     const { state: next, error } = hireEmployeeFn(store, role, store.player.day);
     if (error) return { success: false, message: error };
     const cost = Math.round((store.player.gold - next.player.gold) * 100) / 100;
-    set({ employees: next.employees, player: next.player, cashLedger: next.cashLedger });
+    set({ employees: next.employees, player: next.player, cashLedger: next.cashLedger, cashTotal: next.cashTotal });
     get().addNotification('招募员工', `已招募员工，支付首月薪资 $${cost}`, 'success');
     return { success: true, message: `招募成功，支出 $${cost}` };
   },
@@ -645,12 +570,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
   // === 证件 / 开业 ===
   applyCertificate: (certId) => {
     const store = get();
-    if (store.gamePhase !== 'playing') return { success: false, message: '当前不可操作' };
+    if (store.gamePhase !== 'playing') return { success: false, message: actionBlockedMessage(store.gamePhase) };
     const { state: next, error } = startCertificateApplication(store, certId);
     if (error) return { success: false, message: error };
     const def = CERT_DEFINITION_MAP[certId];
     const cost = Math.round((store.player.gold - next.player.gold) * 100) / 100;
-    set({ certificates: next.certificates, player: next.player, cashLedger: next.cashLedger });
+    set({ certificates: next.certificates, player: next.player, cashLedger: next.cashLedger, cashTotal: next.cashTotal });
     get().addNotification(
       '证件申请',
       `已提交「${def.name}」申请，预计 Day ${next.certificates.find((c) => c.id === certId)?.grantedDay} 下发${cost > 0 ? `，办理费 $${cost}` : ''}`,
@@ -669,12 +594,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
   // === 营销 ===
   startCampaign: (type, spend) => {
     const store = get();
-    if (store.gamePhase !== 'playing') return { success: false, message: '当前不可操作' };
-    // 等级解锁：Lv3 才能使用营销活动
-    if (store.player.shopLevel < 3) return { success: false, message: '店铺等级不足（需要 Lv.3）' };
+    if (store.gamePhase !== 'playing') return { success: false, message: actionBlockedMessage(store.gamePhase) };
+    // 等级解锁：门槛与底部导航共用 FEATURE_LEVEL
+    if (store.player.shopLevel < FEATURE_LEVEL.campaign) return { success: false, message: levelRequiredMessage(FEATURE_LEVEL.campaign) };
     const { state: next, error } = startCampaignFn(store, type, spend, store.player.day);
     if (error) return { success: false, message: error };
-    set({ campaigns: next.campaigns, player: next.player, cashLedger: next.cashLedger });
+    set({ campaigns: next.campaigns, player: next.player, cashLedger: next.cashLedger, cashTotal: next.cashTotal });
     get().addNotification('营销活动', `已启动${type === 'ads' ? '投流广告' : type === 'social' ? '社媒推广' : 'SEO 优化'}，投入 $${spend}`, 'success');
     return { success: true, message: `已投入 $${spend}` };
   },
@@ -682,9 +607,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
   // === 促销（Phase 2-2）===
   startPromotion: (productId, warehouseType, discountPercent, durationDays) => {
     const store = get();
-    if (store.gamePhase !== 'playing') return { success: false, message: '当前不可操作' };
-    // 等级解锁：Lv2 才能使用促销功能
-    if (store.player.shopLevel < 2) return { success: false, message: '店铺等级不足（需要 Lv.2）' };
+    if (store.gamePhase !== 'playing') return { success: false, message: actionBlockedMessage(store.gamePhase) };
+    // 等级解锁：门槛与底部导航共用 FEATURE_LEVEL
+    if (store.player.shopLevel < FEATURE_LEVEL.promotion) return { success: false, message: levelRequiredMessage(FEATURE_LEVEL.promotion) };
     // 验证折扣范围
     if (discountPercent < 5 || discountPercent > 50) return { success: false, message: '折扣必须在 5%-50% 之间' };
     // 验证持续时间
@@ -736,9 +661,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
   // === 选品研究（Phase 2-3）===
   conductResearch: (type) => {
     const store = get();
-    if (store.gamePhase !== 'playing') return { success: false, message: '当前不可操作' };
-    // 等级解锁：Lv3 才能使用选品研究
-    if (store.player.shopLevel < 3) return { success: false, message: '店铺等级不足（需要 Lv.3）' };
+    if (store.gamePhase !== 'playing') return { success: false, message: actionBlockedMessage(store.gamePhase) };
+    // 等级解锁：门槛与底部导航共用 FEATURE_LEVEL
+    if (store.player.shopLevel < FEATURE_LEVEL.research) return { success: false, message: levelRequiredMessage(FEATURE_LEVEL.research) };
 
     const { state: nextState, result } = conductResearchFn(store, type);
 
@@ -746,6 +671,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       set({
         player: nextState.player,
         cashLedger: nextState.cashLedger,
+        cashTotal: nextState.cashTotal,
         marketInsights: nextState.marketInsights,
         insightBuffs: nextState.insightBuffs,
       });
@@ -760,7 +686,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   // === 客户互动（Phase 2-4）===
   replyReview: (reviewId, replyType) => {
     const store = get();
-    if (store.gamePhase !== 'playing') return { success: false, message: '当前不可操作' };
+    if (store.gamePhase !== 'playing') return { success: false, message: actionBlockedMessage(store.gamePhase) };
 
     const result = replyToReview(store, reviewId, replyType);
 
@@ -769,6 +695,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         player: result.state.player,
         reviews: result.state.reviews,
         cashLedger: result.state.cashLedger,
+        cashTotal: result.state.cashTotal,
       });
       get().addNotification('客户互动', '回复成功', 'success');
     } else {
@@ -817,20 +744,21 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   // === 通知 ===
-  addNotification: (title: string, message: string, type: Notification['type']) => {
+  addNotification: (title: string, message: string, type: Notification['type'], day = get().player.day) => {
     const notification: Notification = {
       id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       title,
       message,
       type,
       timestamp: Date.now(),
+      day,
       read: false,
     };
     if (type === 'danger') audioManager.playSfx('error');
     else if (type === 'warning') audioManager.playSfx('warning');
     else if (type === 'success') audioManager.playSfx('success');
     set(state => ({
-      notifications: [notification, ...state.notifications].slice(0, 50), // 最多保留50条
+      notifications: appendNotification(state.notifications, notification),
     }));
   },
 
@@ -839,6 +767,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
       notifications: state.notifications.map(n =>
         n.id === id ? { ...n, read: true } : n
       ),
+    }));
+  },
+
+  // === 教学层（P0 流程地图 / 归因报告） ===
+  markEndReportViewed: () => {
+    // 复用 storyFlags 存"看过归因报告"：流程地图第 14 步据此派生完成，
+    // 不新增 GameState 字段（旧存档无需迁移）。
+    set(state => ({
+      storyFlags: { ...(state.storyFlags ?? {}), end_report_viewed: true },
     }));
   },
 
@@ -857,7 +794,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         day: store.player.day,
         label: store.activeEvent.title,
       });
-      set({ player: paid.player, cashLedger: paid.cashLedger });
+      set({ player: paid.player, cashLedger: paid.cashLedger, cashTotal: paid.cashTotal });
     }
 
     // 判定 + 经 EffectBus 施加效果
@@ -876,6 +813,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (isStoryNode) {
       const entry = recordStoryChoice(newState, store.activeEvent.id, choiceId);
       newState = { ...newState, storyLog: [...(newState.storyLog ?? []), entry] };
+    }
+
+    const eventDaySummary = summarizeLedger(ledgerForDay(newState, newState.player.day));
+    if (eventDaySummary.netProfit < 0 && !newState.storyFlags.first_loss) {
+      newState = {
+        ...newState,
+        storyFlags: { ...newState.storyFlags, first_loss: true },
+      };
     }
 
     set({
@@ -899,7 +844,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   dismissEvent: () => {
     const store = get();
-    if (store.activeEvent) {
+    if (store.activeEvent && !isRequiredStoryNode(store.activeEvent.id)) {
       set({
         activeEvent: null,
         gamePhase: 'playing',
@@ -923,6 +868,27 @@ function advanceOneDay(
   const ctx = runDay(pickGameState(store), day);
   const player = ctx.state.player;
 
+  // 健康分预警：低于阈值时弹出通知，提醒玩家补救
+  const prevHealth = store.player.healthScore;
+  if (player.healthScore < prevHealth) {
+    if (player.healthScore < 2.0 && prevHealth >= 2.0) {
+      fxBus.emit('bad', '⚠️ 健康分危急');
+      get().addNotification(
+        '🚨 健康分危急！',
+        `健康分已降至 ${player.healthScore.toFixed(1)}，低于 2.0 将严重影响达人合作成功率。建议：立即处理所有逾期订单，回复差评提升声誉。`,
+        'danger',
+        day,
+      );
+    } else if (player.healthScore < 3.0 && prevHealth >= 3.0) {
+      get().addNotification(
+        '⚠️ 健康分警告',
+        `健康分已降至 ${player.healthScore.toFixed(1)}，低于 3.0 会限制达人合作。建议：尽快发货避免逾期，处理客户差评。`,
+        'warning',
+        day,
+      );
+    }
+  }
+
   // 升级音效（店铺等级较昨日提升）
   if (player.shopLevel > store.player.shopLevel) {
     audioManager.playSfx('levelUp');
@@ -930,7 +896,12 @@ function advanceOneDay(
       `🏬 店铺升级至 Lv.${player.shopLevel}`,
       '小店规模更上一层楼，自然流量与接单能力随之提升，继续向通关目标迈进！',
       'success',
+      day,
     );
+  }
+
+  if (!store.onboardingRewardClaimed && ctx.state.onboardingRewardClaimed) {
+    fxBus.emit('gold', '🎁 新手引导完成 +$500');
   }
 
   // 回款特效：当日有营收结算时浮动提示
@@ -952,31 +923,6 @@ function advanceOneDay(
   const debt = ctx.state.loans.reduce((sum, l) => sum + l.repayAmount, 0);
   const netWorth = Math.round((player.gold + invValue - debt) * 100) / 100;
   const history = [...(store.netWorthHistory ?? []), netWorth].slice(-7);
-
-  // 破产检查（优先于通关：同一天既破产又达标也判破产）
-  if (player.gold <= -500) {
-    set({ player, gamePhase: 'gameOver', endReason: 'bankrupt' });
-    return;
-  }
-
-  // 期限检查：超过经营目标期限仍未达成 → 结束（goal.day 不再只是看板装饰）
-  if (ctx.state.goal && player.day > ctx.state.goal.day) {
-    fxBus.emit('bad', '⌛ 超期');
-    set({ player, gamePhase: 'gameOver', endReason: 'deadline' });
-    return;
-  }
-
-  // 通关检查：期限内达成店铺等级 + 净资产目标即胜利
-  if (ctx.state.goal) {
-    if (player.shopLevel >= ctx.state.goal.shopLevel && netWorth >= ctx.state.goal.netWorth) {
-      fxBus.emit('victory', '🏆 通关达成！');
-      audioManager.playSfx('victory');
-      set({ player });
-      // 延迟切换胜利画面，让 FxLayer 有时间渲染庆祝特效
-      setTimeout(() => set({ gamePhase: 'victory' }), 200);
-      return;
-    }
-  }
 
   // 合并当日自然流量新订单
   const orders = [...ctx.state.orders, ...ctx.newOrders];
@@ -1000,6 +946,39 @@ function advanceOneDay(
     netWorthHistory: history,
     metricsHistory,
   };
+  const previousDayShipping = ledgerForDay(ctx.state, day - 1)
+    .filter((entry) => entry.kind === 'shipping');
+  if (previousDayShipping.length > 0) {
+    const shippingCost = previousDayShipping.reduce((sum, entry) => sum + Math.abs(entry.amount), 0);
+    get().addNotification(
+      '📦 发货汇总',
+      `Day ${day - 1} 共发出 ${previousDayShipping.length} 单，运费 $${shippingCost.toFixed(2)}。逐单结果可在物流面板查看。`,
+      'info',
+      day - 1,
+    );
+  }
+
+  if (store.orders.length === 0 && ctx.newOrders.length > 0) {
+    const firstPaymentDay = Math.min(...ctx.newOrders.map((order) => order.expectedPaymentDay));
+    get().addNotification(
+      '🚀 首单加速回款',
+      `首批订单已接单，预计 Day ${firstPaymentDay} 收到第一笔回款。发货后可在看板查看「在途应收」。`,
+      'info',
+      day,
+    );
+  }
+  nextState = { ...nextState, notifications: get().notifications };
+
+  if (store.player.totalRevenue === 0 && ctx.paymentReceived > 0) {
+    get().addNotification(
+      '💰 首笔回款到账',
+      `已收到 $${Math.round(ctx.paymentReceived).toLocaleString()}，继续发货扩大经营吧。`,
+      'success',
+      day,
+    );
+    nextState = { ...nextState, notifications: get().notifications };
+  }
+
   // 开业状态：决定当前驱动哪条剧情链 + 检测"本帧刚开业"以便庆祝 / 切回身份链
   const needsOpening = getRequiredCertIds(nextState.difficultyId).length > 0;
   const wasOpen = isShopOpen(pickGameState(store));
@@ -1029,7 +1008,9 @@ function advanceOneDay(
       '🎉 开业大吉！',
       '你的跨境小店已通过合规审核正式开业，初始商品已自动上架，自然流量与达人合作已开放。',
       'success',
+      day,
     );
+    nextState = { ...nextState, notifications: get().notifications };
   }
 
   // 成就解锁通知（纯观测，不改动经济状态）
@@ -1040,7 +1021,72 @@ function advanceOneDay(
     const before = prevAch.find((p) => p.id === a.id);
     if (before && before.unlocked) continue;
     const def = ACHIEVEMENTS.find((d) => d.id === a.id);
-    if (def) get().addNotification(`🏆 成就解锁：${def.name}`, def.description, 'success');
+    if (def) get().addNotification(`🏆 成就解锁：${def.name}`, def.description, 'success', day);
+  }
+  nextState = { ...nextState, notifications: get().notifications };
+
+  // 破产优先；达标也必须先看完终局回顾，再进入胜利或超期结算。
+  if (nextState.player.gold <= -500) {
+    set({ ...nextState, gamePhase: 'gameOver', endReason: 'bankrupt' });
+    return;
+  }
+
+  const terminalNode = pickTerminalStoryNode(nextState);
+  if (terminalNode) {
+    audioManager.playSfx('warning');
+    set({ ...nextState, activeEvent: terminalNode, gamePhase: 'event' });
+    return;
+  }
+
+  const goalAchieved = Boolean(
+    nextState.goal &&
+    nextState.player.shopLevel >= nextState.goal.shopLevel &&
+    netWorth >= nextState.goal.netWorth,
+  );
+  const endgameComplete = nextState.storyFlags.endgame_complete === true;
+
+  if (nextState.goal && endgameComplete && goalAchieved) {
+    fxBus.emit('victory', '🏆 通关达成！');
+    audioManager.playSfx('victory');
+    set(nextState);
+    setTimeout(() => set({ gamePhase: 'victory' }), 200);
+    return;
+  }
+
+  if (nextState.goal && nextState.player.day > nextState.goal.day) {
+    fxBus.emit('bad', '⌛ 超期');
+    set({ ...nextState, gamePhase: 'gameOver', endReason: 'deadline' });
+    return;
+  }
+
+  if (nextState.goal && goalAchieved && endgameComplete && !hasPendingStoryBeat(nextState)) {
+    fxBus.emit('victory', '🏆 通关达成！');
+    audioManager.playSfx('victory');
+    set(nextState);
+    setTimeout(() => set({ gamePhase: 'victory' }), 200);
+    return;
+  }
+
+  // 库存预警通知：阈值跟随补货周期（写死 3 天时 US 补货要 5–10 天，必然断货）
+  const stock = analyzeStock(nextState);
+  // 预警必须先于所有事件提前返回，否则事件日会吞掉断货信号。
+  const lastInventoryWarning = nextState.lastInventoryWarning ?? 0;
+  if (isShopOpen(nextState) && (stock.lowStock || stock.outOfStock) && day - lastInventoryWarning >= 3) {
+    if (stock.outOfStock) {
+      get().addNotification('🚨 库存断货', '可售库存为零，无法接单！请立即去「选品」补货。', 'danger', day);
+    } else {
+      get().addNotification(
+        '⚠️ 库存预警',
+        `库存仅够 ${stock.daysOfStock} 天，而补货要 ${stock.leadTimeDays} 天才到货（约 ${stock.listedStock} 件在售）——现在下单才接得上。`,
+        'warning',
+        day,
+      );
+    }
+    nextState = {
+      ...nextState,
+      notifications: get().notifications,
+      lastInventoryWarning: day,
+    };
   }
 
   // 税务稽查：风险达阈值时把"税务剧情链"拉起来（旧实现把 triggerAudit 直接丢掉，
@@ -1093,20 +1139,6 @@ function advanceOneDay(
     audioManager.playSfx('event');
     set({ ...nextState, activeEvent: chainEvent, gamePhase: 'event', eventCooldowns, activeChainId: chainId });
     return;
-  }
-
-  // 新手引导完成奖励：完成 4 步（有货 / 有单 / 发过货 / 升到 Lv.2）且未发奖时一次性 +$500
-  if (
-    !nextState.onboardingRewardClaimed &&
-    nextState.inventory.some((i) => i.quantity > 0) &&
-    nextState.orders.some((o) => o.status !== 'pending') &&
-    nextState.player.shopLevel >= 2
-  ) {
-    nextState = {
-      ...addCash(nextState, 500, 'otherRevenue', { day, label: '新手引导奖励' }),
-      onboardingRewardClaimed: true,
-    };
-    fxBus.emit('gold', '🎁 新手引导完成 +$500');
   }
 
   // 自动存档

@@ -1,26 +1,32 @@
 // ============================================================
 // 评价与复购系统：已签收订单产生评价，影响声誉；满意客户概率复购
 // ============================================================
-import type { GameState, Order, Review } from '../types';
+import type { GameState, Order, Review, WarehouseType } from '../types';
 import { getProduct } from '../data/products';
 import { getTaxRule } from '../data/taxRules';
 import { getRegionConfig } from '../data/regions';
+import { calculateExpectedPaymentDay } from '../engine/formulas';
 import { round2 } from '../engine/cash';
-import { availableQty } from './InventorySystem';
+import { buildAvailableStock, reserveStock } from './InventorySystem';
 import { getReplyConversionBoost } from './CustomerInteractionSystem';
 import type { DayProcessor } from '../engine/DayProcessor';
 
-let reviewSeq = 0;
-let reorderSeq = 0;
-
-function makeReview(order: Order, day: number): Review {
+/**
+ * 评价/复购的掷骰只能依赖局面本身（天数 + 订单在队列中的位置 + 已有评价数），
+ * 不能掺入模块级计数器或订单号。
+ * 旧实现用 `reviewSeq`/`reorderSeq`（模块级、从不重置）和 `orderId.length` 做骰面种子：
+ * 前者让"新开一局"继承上一局在内存里累计的计数，后者让投放/达人订单的流水号长度
+ * （随 MarketingSystem 的模块计数器增长）改变同一张订单的评价结果。
+ * 两者都会让同一存档同一天掷出不同的好评/复购，模拟测试也因此随用例执行顺序抖动。
+ */
+function makeReview(order: Order, day: number, seq: number, orderIndex: number): Review {
   const product = getProduct(order.productId);
   const risk = product?.riskLevel ?? 'genuine';
   // 风险等级越高、超时越久，差评概率越大
   const onTime = day <= order.expectedPaymentDay + 3;
   const badBias = (risk === 'counterfeit' ? 0.4 : risk === 'whiteLabel' ? 0.2 : 0.05) + (onTime ? 0 : 0.2);
 
-  const roll = pseudoRandom(day + order.orderId.length + reviewSeq);
+  const roll = pseudoRandom(day * 131 + orderIndex);
   let sentiment: Review['sentiment'];
   let comment: string;
   if (roll < badBias) {
@@ -33,8 +39,7 @@ function makeReview(order: Order, day: number): Review {
     sentiment = 'positive';
     comment = '很喜欢，物流也快！';
   }
-  reviewSeq++;
-  return { id: `rev-${day}-${reviewSeq}`, orderId: order.orderId, sentiment, day, comment };
+  return { id: `rev-${day}-${seq}`, orderId: order.orderId, sentiment, day, comment };
 }
 
 // 简易确定性随机（避免依赖 Math.random，便于测试）
@@ -43,14 +48,23 @@ function pseudoRandom(seed: number): number {
   return x - Math.floor(x);
 }
 
-export function reputationProcessorFn(state: GameState, day: number): GameState {
+/** 复购订单号前缀：序号由局面推导，见 makeReview 上方说明 */
+const REORDER_PREFIX = 'RO-';
+
+export function reputationProcessorFn(
+  state: GameState,
+  day: number,
+  reservedOrders: Order[] = [],
+): GameState {
   const reviewedIds = new Set(state.reviews.map((r) => r.orderId));
   const newReviews: Review[] = [];
   let reputationDelta = 0;
+  let reviewSeq = state.reviews.length;
 
-  for (const o of state.orders) {
+  for (const [orderIndex, o] of state.orders.entries()) {
     if (o.status === 'delivered' && o.paid && !reviewedIds.has(o.orderId)) {
-      const review = makeReview(o, day);
+      const review = makeReview(o, day, reviewSeq, orderIndex);
+      reviewSeq++;
       newReviews.push(review);
       reputationDelta += review.sentiment === 'positive' ? 2 : review.sentiment === 'negative' ? -3 : 0;
     }
@@ -61,6 +75,8 @@ export function reputationProcessorFn(state: GameState, day: number): GameState 
   // 复购：每条好评有概率带来一张新订单（仅从可售库存里产生，避免超卖）
   // 回复评价可以提升复购率
   let orders = state.orders;
+  const availableStock = buildAvailableStock(state, reservedOrders);
+  let reorderSeq = orders.reduce((n, o) => (o.orderId.startsWith(REORDER_PREFIX) ? n + 1 : n), 0);
   const positiveCount = newReviews.filter((r) => r.sentiment === 'positive').length;
   const replyBoost = getReplyConversionBoost(state);
   const reorderProbability = 0.3 * (1 + replyBoost); // 基础30% + 回复加成
@@ -68,11 +84,14 @@ export function reputationProcessorFn(state: GameState, day: number): GameState 
   for (let i = 0; i < positiveCount; i++) {
     if (pseudoRandom(day + i + reorderSeq) < reorderProbability) {
       const inv = state.inventory.find(
-        (it) => (it.isListed ?? false) && availableQty(state, it.productId, it.warehouseType) > 0,
+        (it) => (it.isListed ?? false)
+          && (availableStock.get(`${it.productId}:${it.warehouseType}`) ?? 0) > 0,
       );
       if (inv) {
-        reorderSeq++;
-        orders = [...orders, minimalOrder(inv.productId, Math.min(2, inv.quantity), day, reorderSeq, state)];
+        const qty = reserveStock(availableStock, inv.productId, inv.warehouseType, Math.min(2, inv.quantity));
+        if (qty > 0) {
+          orders = [...orders, minimalOrder(inv.productId, qty, inv.warehouseType, day, ++reorderSeq, state)];
+        }
       }
     }
   }
@@ -88,13 +107,20 @@ export function reputationProcessorFn(state: GameState, day: number): GameState 
   };
 }
 
-function minimalOrder(productId: string, qty: number, day: number, seq: number, state: GameState): Order {
+function minimalOrder(
+  productId: string,
+  qty: number,
+  warehouseType: WarehouseType,
+  day: number,
+  seq: number,
+  state: GameState,
+): Order {
   const product = getProduct(productId);
   const price = product ? product.basePrice : 10;
   const total = round2(price * qty);
   const region = getRegionConfig(state.player.currentRegion);
   return {
-    orderId: `RO-${day}-${seq}`,
+    orderId: `${REORDER_PREFIX}${day}-${seq}`,
     productId,
     productName: product?.name ?? productId,
     quantity: qty,
@@ -104,16 +130,16 @@ function minimalOrder(productId: string, qty: number, day: number, seq: number, 
     shippingCost: 0,
     platformFeeRate: region.platformFeeRate,
     status: 'pending',
-    shippingType: region.requiresOverseasWarehouse ? 'overseas' : 'self',
+    shippingType: warehouseType,
     region: state.player.currentRegion,
     createdAt: day,
     deadline: day + 2,
     isCOD: false,
-    expectedPaymentDay: day + region.paymentCycle + region.logisticsSpeed,
+    expectedPaymentDay: calculateExpectedPaymentDay(state, day),
   };
 }
 
 export const reputationProcessor: DayProcessor = (ctx) => ({
   ...ctx,
-  state: reputationProcessorFn(ctx.state, ctx.day),
+  state: reputationProcessorFn(ctx.state, ctx.day, ctx.newOrders),
 });

@@ -34,12 +34,14 @@ describe('store.shipOrder 回归', () => {
     useGameStore.setState({ orders: [order], inventory });
 
     const goldBefore = useGameStore.getState().player.gold;
+    const notificationCount = useGameStore.getState().notifications.length;
     const res = useGameStore.getState().shipOrder(orderId);
 
     expect(res.success).toBe(true);
     const after = useGameStore.getState();
     expect(after.player.gold).toBeLessThan(goldBefore); // 运费已扣
     expect(after.orders[0].status).toBe('shipped');
+    expect(after.notifications).toHaveLength(notificationCount);
   });
 
   it('库存不足时发货应失败且不抛错', () => {

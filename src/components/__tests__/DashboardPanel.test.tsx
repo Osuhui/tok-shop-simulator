@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react';
+// @vitest-environment jsdom
+import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { DashboardPanel } from '../panels/DashboardPanel';
 import { useGameStore } from '../../stores/gameStore';
@@ -46,6 +47,11 @@ describe('DashboardPanel', () => {
 
   it('显示库存信息', () => {
     render(<DashboardPanel onClose={() => {}} />);
+    // 先展开详情（库存信息在第二层）
+    const expandBtn = screen.queryByText(/展开详情/);
+    if (expandBtn) {
+      fireEvent.click(expandBtn);
+    }
     // 检查是否有库存相关文字
     expect(screen.queryByText(/库存|在库|可售/i)).toBeTruthy();
   });

@@ -14,7 +14,7 @@ export const LogisticsSystem = {
     const overdueOrders = orders.filter((o) => o.status === 'pending' && currentDay > o.deadline);
 
     const totalPenalty = overdueOrders.reduce((sum, o) => {
-      return sum + 50 + o.totalAmount * 0.05; // $50 基础罚款 + 订单金额的 5%
+      return sum + 10 + o.totalAmount * 0.1; // $10 基础罚款 + 订单金额的 10%
     }, 0);
 
     return { overdueOrders, totalPenalty: round2(totalPenalty) };

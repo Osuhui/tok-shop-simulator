@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { FinanceSystem } from './FinanceSystem';
+import { FinanceSystem, applyInvestorShare } from './FinanceSystem';
+import { summarizeLedger, ledgerForDay } from '../engine/cash';
+import { summarizeReceivables } from './Receivables';
 import { createTestState, makeTestOrder } from '../testFixtures';
 
 describe('FinanceSystem.dailySettle（现金制 + 账本恒等）', () => {
@@ -9,6 +11,50 @@ describe('FinanceSystem.dailySettle（现金制 + 账本恒等）', () => {
   });
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('美国首批订单 7 天加速回款，后续订单恢复区域正常账期', () => {
+    const state = createTestState({
+      difficultyId: 'easy',
+      player: { ...createTestState().player, currentRegion: 'US', day: 1, totalRevenue: 0 },
+      inventory: [{
+        productId: 'prod_stanup_cup',
+        quantity: 100,
+        inboundQuantity: 0,
+        warehouseType: 'self',
+        isListed: true,
+        sellingPrice: 30,
+      }],
+    });
+
+    const firstBatch = FinanceSystem.generateOrganicOrders(state, 1);
+    expect(firstBatch.length).toBeGreaterThan(0);
+    expect(firstBatch.every((order) => order.expectedPaymentDay === 8)).toBe(true);
+
+    const later = FinanceSystem.generateOrganicOrders({ ...state, orders: firstBatch }, 2);
+    expect(later.length).toBeGreaterThan(0);
+    expect(later.every((order) => order.expectedPaymentDay === 22)).toBe(true);
+  });
+
+  it('在途应收汇总运输中和已签收未支付订单，不包含待发货与已支付', () => {
+    const state = createTestState({
+      player: { ...createTestState().player, day: 5 },
+      orders: [
+        makeTestOrder({ orderId: 'S', status: 'shipped', paid: false, totalAmount: 100, expectedPaymentDay: 9 }),
+        makeTestOrder({ orderId: 'T', status: 'inTransit', paid: false, totalAmount: 200, expectedPaymentDay: 7 }),
+        makeTestOrder({ orderId: 'D', status: 'delivered', paid: false, totalAmount: 300, expectedPaymentDay: 8 }),
+        makeTestOrder({ orderId: 'P', status: 'pending', paid: false, totalAmount: 400, expectedPaymentDay: 6 }),
+        makeTestOrder({ orderId: 'PAID', status: 'delivered', paid: true, totalAmount: 500, expectedPaymentDay: 6 }),
+      ],
+    });
+
+    expect(summarizeReceivables(state)).toMatchObject({
+      count: 3,
+      totalAmount: 600,
+      earliestPaymentDay: 7,
+      latestPaymentDay: 9,
+      daysUntilEarliest: 2,
+    });
   });
 
   it('回款、代收税金、平台佣金都落在账本上，且 netProfit 与现金变动自洽', () => {
@@ -52,5 +98,39 @@ describe('FinanceSystem.dailySettle（现金制 + 账本恒等）', () => {
     expect(paymentReceived).toBe(0);
     expect(report.revenue.orderPayments).toBe(0);
     expect(report.expenses.platformFees).toBe(0);
+  });
+
+  it('融资契约只分出 30% 正利润，亏损不由投资人承担', () => {
+    const base = createTestState({
+      player: { ...createTestState().player, day: 4 },
+      cashLedger: [{ day: 5, kind: 'orderRevenue', amount: 1000 }],
+    });
+    const normal = FinanceSystem.dailySettle(base, [], [], 5);
+    const investedState = applyInvestorShare(
+      FinanceSystem.dailySettle(
+        { ...base, pact: { kind: 'investor', share: 0.3, sinceDay: 4, note: '融资' } },
+        [],
+        [],
+        5,
+      ).state,
+      5,
+    );
+    const invested = summarizeLedger(ledgerForDay(investedState, 5));
+
+    expect(invested.netProfit).toBeCloseTo(normal.report.netProfit * 0.7, 2);
+    expect(invested.expenses.investorShare).toBeCloseTo(normal.report.netProfit * 0.3, 2);
+
+    const lossState = applyInvestorShare(
+      FinanceSystem.dailySettle(
+        { ...base, cashLedger: [], pact: { kind: 'investor', share: 0.3, sinceDay: 4, note: '融资' } },
+        [],
+        [],
+        5,
+      ).state,
+      5,
+    );
+    const loss = summarizeLedger(ledgerForDay(lossState, 5));
+    expect(loss.expenses.investorShare ?? 0).toBe(0);
+    expect(loss.netProfit).toBeLessThan(0);
   });
 });

@@ -6,12 +6,22 @@ import {
 } from './formulas';
 
 describe('formulas', () => {
-  it('getLevelUpRequirement：随等级线性增长', () => {
+  it('getLevelUpRequirement：Lv1-2 营收、订单与金币线性增长', () => {
     const r1 = getLevelUpRequirement(1);
     const r2 = getLevelUpRequirement(2);
     expect(r2.revenueRequired).toBe(r1.revenueRequired * 2);
     expect(r2.ordersRequired).toBe(r1.ordersRequired * 2);
     expect(r2.goldCost).toBe(r1.goldCost * 2);
+  });
+
+  it.each([
+    [1, 300],
+    [2, 600],
+    [3, 900],
+    [4, 1800],
+    [5, 3000],
+  ])('getLevelUpRequirement：Lv%i 升级金币为 %i', (level, goldCost) => {
+    expect(getLevelUpRequirement(level).goldCost).toBe(goldCost);
   });
 
   it('calculateDailyOperatingCost：随等级递增（租金/人力吃掉毛利，P3-7 标定）', () => {

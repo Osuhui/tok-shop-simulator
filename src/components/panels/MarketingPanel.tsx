@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Panel } from '../ui/Panel';
 import { Button } from '../ui/Button';
 import { useGameStore } from '../../stores/gameStore';
-import { DURATION, MIN_SPEND } from '../../game/systems/MarketingSystem';
+import { DURATION, MIN_SPEND, getCampaignEstimation } from '../../game/systems/MarketingSystem';
 import { formatGold } from '../../utils/format';
 import type { CampaignType } from '../../game/types';
 
@@ -27,11 +27,20 @@ export const MarketingPanel: React.FC<Props> = ({ onClose }) => {
     setStatus({ ok: r.success, msg: r.message });
   };
 
+  // 计算预估效果
+  const getState = useGameStore.getState;
+  const getEstimation = (type: CampaignType) => {
+    const state = getState();
+    return getCampaignEstimation(state, type, spend[type] ?? MIN_SPEND[type]);
+  };
+
   return (
     <Panel title="📣 营销中心" onClose={onClose}>
       <h4 className="text-sm text-slate-400 mb-3">🚀 发起营销活动</h4>
       <div className="space-y-3 mb-4">
-        {PROMO.map(({ type, label, icon, desc }) => (
+        {PROMO.map(({ type, label, icon, desc }) => {
+          const est = getEstimation(type);
+          return (
           <div key={type} className="bg-slate-800/50 rounded-lg p-4">
             <div className="flex items-center justify-between mb-2">
               <p className="text-sm font-medium text-slate-200">{icon} {label}</p>
@@ -40,6 +49,25 @@ export const MarketingPanel: React.FC<Props> = ({ onClose }) => {
               </span>
             </div>
             <p className="text-xs text-slate-500 mb-2">{desc}</p>
+
+            {/* 预估效果 */}
+            <div className="grid grid-cols-3 gap-2 mb-3 p-2 bg-slate-900/50 rounded">
+              <div className="text-center">
+                <div className="text-sm font-bold text-cyan-400">{est.estimatedOrders}</div>
+                <div className="text-[10px] text-slate-500">预计订单</div>
+              </div>
+              <div className="text-center">
+                <div className="text-sm font-bold text-emerald-400">{formatGold(est.estimatedRevenue)}</div>
+                <div className="text-[10px] text-slate-500">预计营收</div>
+              </div>
+              <div className="text-center">
+                <div className={`text-sm font-bold ${est.roi >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                  {est.roi >= 0 ? '+' : ''}{Math.round(est.roi * 100)}%
+                </div>
+                <div className="text-[10px] text-slate-500">ROI</div>
+              </div>
+            </div>
+
             <div className="flex items-center gap-2">
               <span className="text-xs text-slate-400">投入 $</span>
               <input
@@ -59,7 +87,8 @@ export const MarketingPanel: React.FC<Props> = ({ onClose }) => {
               </Button>
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
 
       <h4 className="text-sm text-slate-400 mb-3">📋 进行中的活动</h4>

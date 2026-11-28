@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { SourcingPanel } from '../panels/SourcingPanel';
@@ -38,7 +39,8 @@ describe('SourcingPanel', () => {
   });
 
   it('显示当前区域', () => {
-    const testState = createTestState({ player: { currentRegion: 'UK' } });
+    const base = createTestState();
+    const testState = createTestState({ player: { ...base.player, currentRegion: 'UK' } });
     useGameStore.setState(testState);
     
     render(<SourcingPanel onClose={() => {}} />);

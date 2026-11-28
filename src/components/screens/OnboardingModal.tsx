@@ -10,7 +10,7 @@ interface Props {
 export const OnboardingModal: React.FC<Props> = ({ isOpen, onClose }) => (
   <Modal isOpen={isOpen} onClose={onClose} title="👋 欢迎来到 TokShop！" maxWidth="max-w-lg">
     <p className="text-sm text-slate-300 mb-4">
-      你即将经营一家跨境 TikTok 店铺。跟着下面 4 步走完第一个循环，全部完成后奖励{' '}
+      你即将经营一家跨境 TikTok 店铺。跟着下面 {ONBOARDING_STEPS.length} 步走完第一个循环，全部完成后奖励{' '}
       <span className="text-emerald-400 font-semibold">+$500</span> 启动资金：
     </p>
     <div className="space-y-2 mb-5">

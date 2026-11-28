@@ -7,6 +7,9 @@ import { getChainEvents } from '../data/storyChains';
 import { getRequiredCertIds } from '../systems/OpeningSystem';
 import { getActiveRuleMults } from './StoryDirector';
 
+/** 随机事件当日触发概率上限：可选事件再多也不该变成每日弹窗 */
+const MAX_DAILY_EVENT_CHANCE = 0.45;
+
 /** 事件触发条件是否满足（区域/天数/健康/等级/商品/待处理/稽查风险/身份/冷却） */
 export function eventConditionMet(state: GameState, event: GameEvent): boolean {
   const { player, orders, inventory } = state;
@@ -35,7 +38,14 @@ export function eventConditionMet(state: GameState, event: GameEvent): boolean {
   return true;
 }
 
-/** 尝试触发事件。返回触发的事件（如果有），否则null。 */
+/**
+ * 尝试触发事件。返回触发的事件（如果有），否则null。
+ *
+ * probability 的语义是"当日触发概率"（与 driveChainEvent 一致）。
+ * 旧实现只把它当作"选哪个事件"的权重，从不 gate 是否触发，
+ * 于是只要有任一事件条件满足就必定弹窗——中后期十几条事件同时满足，
+ * 变成每天强制打断一次做选择题（Round 11 §3.2）。
+ */
 export function tryTriggerEvent(state: GameState, eventPool: GameEvent[]): GameEvent | null {
   const candidates = eventPool.filter((event) => eventConditionMet(state, event));
   if (candidates.length === 0) return null;
@@ -43,24 +53,32 @@ export function tryTriggerEvent(state: GameState, eventPool: GameEvent[]): GameE
   // 剧情规则效果：event_prob_mult（附录 C.2.2）
   const { eventProbMults } = getActiveRuleMults(state);
 
-  // 加权随机：按 probability 归一化后抽取一个事件
-  // 若事件有 chainId 且存在对应的 event_prob_mult，则应用乘数
-  const totalWeight = candidates.reduce((sum, event) => {
+  const weightOf = (event: GameEvent) => {
     let weight = event.triggerCondition.probability;
     if (event.chainId && eventProbMults[event.chainId]) {
       weight *= eventProbMults[event.chainId];
     }
-    return sum + weight;
-  }, 0);
-  if (totalWeight <= 0) return null;
+    return weight;
+  };
 
+  // 当日是否发生事件：各候选彼此独立，"至少一个触发"的概率为 1 − Π(1 − p)。
+  // 封顶避免可选事件一多就退化成每日弹窗；2~3 天一次是中后期的目标节奏。
+  //
+  // 注意这里的连带影响：调用方（gameStore 每日流程 / 平衡模拟）是"随机事件触发就
+  // 提前返回"，所以这个上限同时放行了剧情链推进。旧实现等于每天必弹，链内容几乎
+  // 从未跑到过玩家面前；降频后链上的成本才真正生效（hard 难度通关时间约翻倍）。
+  // 需要单独给链事件的经济幅度做一次标定，见 docs/playtest/PLAYTEST_ROUND11_DEEP_2026-11-18.md。
+  const dailyChance = Math.min(
+    MAX_DAILY_EVENT_CHANCE,
+    1 - candidates.reduce((prod, event) => prod * (1 - Math.min(1, weightOf(event))), 1),
+  );
+  if (Math.random() > dailyChance) return null;
+
+  // 已决定今天有事件：再按 probability 加权挑一个
+  const totalWeight = candidates.reduce((sum, event) => sum + weightOf(event), 0);
   let roll = Math.random() * totalWeight;
   for (const event of candidates) {
-    let weight = event.triggerCondition.probability;
-    if (event.chainId && eventProbMults[event.chainId]) {
-      weight *= eventProbMults[event.chainId];
-    }
-    roll -= weight;
+    roll -= weightOf(event);
     if (roll < 0) return event;
   }
 

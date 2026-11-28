@@ -4,6 +4,7 @@ import { useGameStore } from '../../stores/gameStore';
 import { formatGold, formatNumber } from '../../utils/format';
 import { useCashToday } from '../../hooks/useCashToday';
 import { calculateDailyOperatingCost } from '../../game/engine/formulas';
+import { summarizeReceivables } from '../../game/systems/Receivables';
 
 interface Props { onClose: () => void }
 
@@ -14,13 +15,16 @@ export const FinancePanel: React.FC<Props> = ({ onClose }) => {
   const todayRevenue = summary.orderPayments + summary.otherRevenue;
   const todayExpenses = summary.totalExpenses;
 
+  const receivables = summarizeReceivables(useGameStore.getState());
+
   const totalPendingAmount = orders
     .filter(o => o.status === 'pending')
     .reduce((sum, o) => sum + o.totalAmount, 0);
 
-  const totalDeliveredAmount = orders
-    .filter(o => o.status === 'delivered')
-    .reduce((sum, o) => sum + o.totalAmount, 0);
+  const { earliestPaymentDay, latestPaymentDay, daysUntilEarliest } = receivables;
+  const paymentEta = earliestPaymentDay === null || latestPaymentDay === null
+    ? '暂无待回款订单'
+    : `预计 Day ${earliestPaymentDay}${latestPaymentDay !== earliestPaymentDay ? `–${latestPaymentDay}` : ''} 到账（最近 ${daysUntilEarliest} 天后）`;
 
   const netToday = summary.netProfit;
 
@@ -79,9 +83,12 @@ export const FinancePanel: React.FC<Props> = ({ onClose }) => {
               <span className="text-slate-500">待发货订单金额</span>
               <span className="text-amber-400">{formatGold(totalPendingAmount)}</span>
             </div>
-            <div className="flex justify-between">
-              <span className="text-slate-500">已发货待回款</span>
-              <span className="text-cyan-400">{formatGold(totalDeliveredAmount)}</span>
+            <div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">已发货待回款</span>
+                <span className="text-cyan-400">{formatGold(receivables.totalAmount)}</span>
+              </div>
+              <p className="mt-1 text-right text-xs text-slate-500">{paymentEta}</p>
             </div>
             <div className="flex justify-between">
               <span className="text-slate-500">每日运营成本</span>

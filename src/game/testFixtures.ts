@@ -1,6 +1,6 @@
 // 测试用最小 GameState 构造器
 import type { GameState, Order } from './types';
-import { INITIAL_PLAYER_STATE } from './types';
+import { INITIAL_PLAYER_STATE, createInitialRelations } from './types';
 import { INFLUENCERS } from './data/influencers';
 import { createInitialTax } from './systems/TaxSystem';
 import { createInitialAchievements } from './systems/AchievementSystem';
@@ -27,6 +27,9 @@ export function createTestState(overrides: Partial<GameState> = {}): GameState {
     employees: [],
     tax: createInitialTax(),
     campaigns: [],
+    promotions: [],
+    marketInsights: [],
+    insightBuffs: [],
     loans: [],
     reviews: [],
     carrierId: 'rabbit',
@@ -36,6 +39,18 @@ export function createTestState(overrides: Partial<GameState> = {}): GameState {
     metricsHistory: createInitialMetricsHistory(),
     cashLedger: [],
     cashTotal: 0,
+    // 可选字段也显式给值：zustand setState 是浅合并，缺省键会沿用上一条测试留下的值
+    goal: undefined,
+    endReason: undefined,
+    netWorthHistory: [],
+    onboardingRewardClaimed: false,
+    // 故事线字段（附录 C.2.1）——新增状态字段时必须在此补齐，否则测试与真实存档会分叉
+    storyFlags: {},
+    storyLog: [],
+    relations: createInitialRelations(),
+    pact: undefined,
+    activeRules: [],
+    upcoming: undefined,
     ...overrides,
   };
 }

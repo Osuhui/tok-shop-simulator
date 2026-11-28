@@ -14,6 +14,10 @@ interface UIState {
   toasts: Toast[];
   /** 首次进入新手引导是否已看过（本机 localStorage 持久化，跨存档只弹一次） */
   onboardingSeen: boolean;
+  /** 首启"这是沙盘，不是报价单"声明是否已看过（只弹一次，可跳过） */
+  sandboxDisclaimerSeen: boolean;
+  /** 首启是否已经自动打开过流程地图（只自动打开一次，之后从看板/导航进） */
+  flowIntroSeen: boolean;
 
   // Actions
   toggleNotifications: () => void;
@@ -22,6 +26,8 @@ interface UIState {
   addToast: (message: string, type: Toast['type']) => void;
   removeToast: (id: string) => void;
   setOnboardingSeen: () => void;
+  setSandboxDisclaimerSeen: () => void;
+  setFlowIntroSeen: () => void;
 }
 
 export interface Toast {
@@ -36,6 +42,9 @@ export const useUIStore = create<UIState>((set) => ({
   sceneLoaded: false,
   toasts: [],
   onboardingSeen: typeof localStorage !== 'undefined' && localStorage.getItem('tokshop.onboardingSeen') === '1',
+  sandboxDisclaimerSeen:
+    typeof localStorage !== 'undefined' && localStorage.getItem('tokshop.sandboxDisclaimerSeen') === '1',
+  flowIntroSeen: typeof localStorage !== 'undefined' && localStorage.getItem('tokshop.flowIntroSeen') === '1',
 
   toggleNotifications: () => set(s => ({ showNotifications: !s.showNotifications })),
   toggleSettings: () => set(s => ({ showSettings: !s.showSettings })),
@@ -61,5 +70,15 @@ export const useUIStore = create<UIState>((set) => ({
   setOnboardingSeen: () => {
     try { localStorage.setItem('tokshop.onboardingSeen', '1'); } catch { /* ignore */ }
     set({ onboardingSeen: true });
+  },
+
+  setSandboxDisclaimerSeen: () => {
+    try { localStorage.setItem('tokshop.sandboxDisclaimerSeen', '1'); } catch { /* ignore */ }
+    set({ sandboxDisclaimerSeen: true });
+  },
+
+  setFlowIntroSeen: () => {
+    try { localStorage.setItem('tokshop.flowIntroSeen', '1'); } catch { /* ignore */ }
+    set({ flowIntroSeen: true });
   },
 }));

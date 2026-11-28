@@ -1,8 +1,23 @@
 // ============================================================
 // 核心计算公式
 // ============================================================
-import type { Product, Influencer, RegionConfig, RegionId } from '../types';
+import type { Product, Influencer, RegionConfig, RegionId, GameState } from '../types';
 import { getRegionConfig } from '../data/regions';
+
+// ============================================================
+// 回款日期
+// ============================================================
+
+/** 首批订单最多等 7 天回款，避免美国市场前 20 天现金空窗；后续订单按区域正常账期。 */
+export function calculateExpectedPaymentDay(
+  state: Pick<GameState, 'orders' | 'player'>,
+  orderDay: number,
+): number {
+  const region = getRegionConfig(state.player.currentRegion);
+  const normalPaymentDay = orderDay + region.paymentCycle + region.logisticsSpeed;
+  const isFirstOrderBatch = state.orders.length === 0 && state.player.totalRevenue === 0;
+  return isFirstOrderBatch ? Math.min(normalPaymentDay, orderDay + 7) : normalPaymentDay;
+}
 
 // ============================================================
 // 达人合作成功率
@@ -98,6 +113,29 @@ export function calculateSellPrice(
   return Math.round(price * 100) / 100;
 }
 
+export function getSellingPriceRange(
+  product: Product,
+  regionId: RegionId,
+): { min: number; max: number } {
+  const suggested = calculateSellPrice(product, regionId, 0);
+  const lowerReference = Math.min(product.basePrice, suggested);
+  const upperReference = Math.max(product.basePrice, suggested);
+  return {
+    min: Math.round(lowerReference * 0.2 * 100) / 100,
+    max: Math.round(upperReference * 2 * 100) / 100,
+  };
+}
+
+export function isValidSellingPrice(
+  product: Product,
+  regionId: RegionId,
+  price: number,
+): boolean {
+  if (!Number.isFinite(price)) return false;
+  const range = getSellingPriceRange(product, regionId);
+  return price >= range.min && price <= range.max;
+}
+
 // ============================================================
 // 运费
 // ============================================================
@@ -164,6 +202,7 @@ export function getLevelUpRequirement(currentLevel: number): {
   return {
     revenueRequired: currentLevel * 3000,
     ordersRequired: currentLevel * 50,
-    goldCost: currentLevel * 300,
+    // Lv1-3 保持线性费用，Lv4 起追加二次项，拉开高等级升级门槛。
+    goldCost: currentLevel * 300 + Math.max(0, currentLevel - 3) * currentLevel * 150,
   };
 }

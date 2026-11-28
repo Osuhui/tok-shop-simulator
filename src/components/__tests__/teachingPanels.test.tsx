@@ -1,0 +1,285 @@
+// @vitest-environment jsdom
+// ============================================================
+// 教学层面板测试（P0-2 / P0-3 / P0-4）
+// 这里只测"玩家做了什么 → 系统记住/改变了什么"，不做像素级断言。
+// ============================================================
+import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { UnitEconomicsPanel } from '../panels/UnitEconomicsPanel';
+import { ListingPanel } from '../panels/ListingPanel';
+import { EndReportPanel } from '../panels/EndReportPanel';
+import { BenchmarkPanel } from '../panels/BenchmarkPanel';
+import { SandboxDisclaimer } from '../screens/SandboxDisclaimer';
+import { OnboardingModal } from '../screens/OnboardingModal';
+import { ONBOARDING_STEPS } from '../onboardingSteps';
+import { useGameStore } from '../../stores/gameStore';
+import { useUIStore } from '../../stores/uiStore';
+import { createTestState } from '../../game/testFixtures';
+import { readTelemetry, countTelemetry, track, clearTelemetry } from '../../utils/telemetry';
+import { getProduct } from '../../game/data/products';
+import { calculateBreakEvenPrice } from '../../game/systems/UnitEconomics';
+import { getRegionConfig } from '../../game/data/regions';
+
+const onClose = () => {};
+
+function stockState(price?: number) {
+  return createTestState({
+    player: { ...createTestState().player, currentRegion: 'UK', gold: 3000, day: 12 },
+    inventory: [
+      {
+        productId: 'prod_stanup_cup',
+        quantity: 20,
+        inboundQuantity: 0,
+        warehouseType: 'self',
+        isListed: true,
+        sellingPrice: price,
+      },
+    ],
+  });
+}
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+afterEach(() => {
+  cleanup();
+  useGameStore.setState({ activePanel: null });
+});
+
+describe('UnitEconomicsPanel 单位经济卡', () => {
+  it('同屏展示 毛利 / 保本价 / 日平衡单量', () => {
+    useGameStore.setState(stockState(30));
+    const { container } = render(<UnitEconomicsPanel onClose={onClose} />);
+
+    const text = container.textContent ?? '';
+    expect(text).toContain('单件毛利');
+    expect(text).toContain('保本价');
+    expect(text).toContain('日平衡单量');
+    expect(text).toContain('成本拆解');
+    // 三个核心数字都必须有值（不是占位符）
+    expect(text).toMatch(/保本价.*\$\d/);
+  });
+
+  it('调价后可以"按试算价上架"，并记录 unit_econ_price_change 埋点', () => {
+    useGameStore.setState(stockState(30));
+    const { container } = render(<UnitEconomicsPanel onClose={onClose} />);
+
+    const slider = screen.getByLabelText('试算售价') as HTMLInputElement;
+    // 取滑杆合法区间内的一个偏高值，避免被 DOM 的 min/max 夹住
+    const target = Math.round(Number(slider.max) - 1);
+    fireEvent.change(slider, { target: { value: String(target) } });
+
+    const button = Array.from(container.querySelectorAll('button')).find((b) =>
+      (b.textContent ?? '').includes('上架'),
+    );
+    expect(button).toBeTruthy();
+    const matched = (button!.textContent ?? '').match(/\$([\d.,]+)/);
+    const price = Number(matched![1].replace(/,/g, ''));
+
+    fireEvent.click(button!);
+
+    expect(useGameStore.getState().inventory[0].sellingPrice).toBe(price);
+    expect(countTelemetry('unit_econ_price_change')).toBe(1);
+    expect(countTelemetry('unit_econ_open')).toBe(1);
+  });
+
+  it('空仓库时引导去选品（而不是显示一张空白卡）', () => {
+    useGameStore.setState(createTestState());
+    render(<UnitEconomicsPanel onClose={onClose} />);
+    fireEvent.click(screen.getByText(/去选品/));
+    expect(useGameStore.getState().activePanel).toBe('sourcing');
+  });
+
+  it('售价低于真实保本价时给出亏损提示', () => {
+    const product = getProduct('prod_stanup_cup')!;
+    const realBreakEven = calculateBreakEvenPrice({
+      product,
+      region: getRegionConfig('UK'),
+      includeEstimated: true,
+    });
+    useGameStore.setState(stockState(Math.max(1, Math.floor(realBreakEven * 0.6))));
+    const { container } = render(<UnitEconomicsPanel onClose={onClose} />);
+    // 亏损时给的是"卖得越多亏得越多"，而不是"赚了"
+    expect(container.textContent).toMatch(/亏|保本价/);
+  });
+});
+
+describe('ListingPanel 调价边界', () => {
+  it('非法价格禁用确认，合法价格可保存', () => {
+    useGameStore.setState(stockState(30));
+    render(<ListingPanel onClose={onClose} />);
+
+    fireEvent.click(screen.getByText('点击调整价格'));
+    const input = screen.getByRole('spinbutton', { name: '调整售价' }) as HTMLInputElement;
+    const confirm = screen.getByRole('button', { name: '确认' });
+
+    fireEvent.change(input, { target: { value: '0' } });
+    expect(confirm).toBeDisabled();
+    expect(useGameStore.getState().inventory[0].sellingPrice).toBe(30);
+
+    fireEvent.change(input, { target: { value: input.max } });
+    expect(confirm).toBeEnabled();
+    fireEvent.click(confirm);
+    expect(useGameStore.getState().inventory[0].sellingPrice).toBe(Number(input.max));
+  });
+});
+
+describe('OnboardingModal 新手引导', () => {
+  it('步数与共享步骤定义一致，不硬编码过时数字', () => {
+    render(<OnboardingModal isOpen onClose={onClose} />);
+    expect(screen.getByText(new RegExp(`下面 ${ONBOARDING_STEPS.length} 步`))).toBeInTheDocument();
+    expect(screen.getByText('5. 升级店铺至 Lv.2')).toBeInTheDocument();
+  });
+});
+
+describe('EndReportPanel 归因报告', () => {
+  it('破产状态打开后：显示三层归因，并把"看过归因报告"写回 state', () => {
+    useGameStore.setState(
+      createTestState({
+        player: { ...createTestState().player, currentRegion: 'UK', gold: -80, day: 40 },
+        orders: [
+          {
+            orderId: 'O1',
+            productId: 'prod_stanup_cup',
+            productName: '杯',
+            quantity: 1,
+            unitPrice: 100,
+            totalAmount: 100,
+            shippingCost: 5,
+            platformFeeRate: 0.05,
+            status: 'delivered',
+            shippingType: 'self',
+            region: 'UK',
+            createdAt: 1,
+            deadline: 3,
+            isCOD: false,
+            expectedPaymentDay: 60,
+            paid: false,
+          },
+        ],
+        endReason: 'bankrupt',
+      }),
+    );
+
+    const { container } = render(<EndReportPanel onClose={onClose} />);
+    const text = container.textContent ?? '';
+
+    expect(text).toContain('归因报告');
+    expect(text).toContain('直接原因');
+    expect(text).toContain('根本原因');
+    expect(text).toContain('下次建议');
+    expect(text).toContain('数据证据');
+    // 流程第 14 步的完成判定挂在这个 flag 上
+    expect(useGameStore.getState().storyFlags.end_report_viewed).toBe(true);
+  });
+
+  it('中途打开是预览，不显示“第 N 天到期”的终局文案', () => {
+    useGameStore.setState(createTestState({
+      player: { ...createTestState().player, currentRegion: 'UK', gold: 1000, day: 60 },
+      goal: { day: 180, shopLevel: 5, netWorth: 35000, label: '目标' },
+      endReason: undefined,
+    }));
+
+    const { container } = render(<EndReportPanel onClose={onClose} />);
+    expect(container.textContent).toContain('这是中途预览，不是终局结算');
+    expect(container.textContent).toContain('如果今天结束');
+    expect(container.textContent).not.toContain('第 60 天到期');
+  });
+
+  it('数据健康时明确说"没有触发规则"，不硬编失败文案', () => {
+    useGameStore.setState(
+      createTestState({
+        player: { ...createTestState().player, currentRegion: 'SEA', gold: 5000, day: 10 },
+        endReason: 'deadline',
+      }),
+    );
+    const { container } = render(<EndReportPanel onClose={onClose} />);
+    expect(container.textContent).toContain('没有触发任何问题规则');
+  });
+});
+
+describe('BenchmarkPanel 参数对照（P0-4）', () => {
+  it('同时展示游戏值与行业区间，并标出简化项', () => {
+    const { container } = render(<BenchmarkPanel onClose={onClose} />);
+    const text = container.textContent ?? '';
+    expect(text).toContain('真实参数对照表');
+    expect(text).toContain('游戏值');
+    expect(text).toContain('行业区间');
+    expect(screen.getAllByText('⚠️ 已简化').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('✓ 接近真实').length).toBeGreaterThan(0);
+    expect(text).toContain('这是沙盘，不是报价单');
+  });
+});
+
+describe('SandboxDisclaimer 首启声明（P0-4）', () => {
+  it('展示要点，且可跳过', () => {
+    let closed = false;
+    const { container } = render(
+      <SandboxDisclaimer
+        isOpen
+        onClose={() => { closed = true; }}
+        onClaimFlowIntro={useUIStore.getState().setFlowIntroSeen}
+      />,
+    );
+
+    expect(container.textContent).toContain('这是沙盘，不是报价单');
+    expect(container.textContent).toContain('开始经营');
+
+    fireEvent.click(screen.getByText(/跳过这段说明/));
+    expect(closed).toBe(true);
+  });
+
+  it('从声明里可以直接跳去参数对照表', () => {
+    let closed = false;
+    render(
+      <SandboxDisclaimer
+        isOpen
+        onClose={() => { closed = true; }}
+        onClaimFlowIntro={useUIStore.getState().setFlowIntroSeen}
+      />,
+    );
+    fireEvent.click(screen.getByText(/查看参数对照表/));
+    expect(closed).toBe(true);
+    expect(useGameStore.getState().activePanel).toBe('benchmarks');
+  });
+
+  // Round 11 §6.4：首启 effect 会在声明关闭后自动打开流程地图，
+  // 把玩家主动点的"查看参数对照表"覆盖掉。声明必须先把这个自动名额占掉。
+  it('跳去对照表时占掉"自动开流程地图"的名额，不会被覆盖', () => {
+    let claimed = false;
+    render(
+      <SandboxDisclaimer
+        isOpen
+        onClose={() => {}}
+        onClaimFlowIntro={() => { claimed = true; }}
+      />,
+    );
+    fireEvent.click(screen.getByText(/查看参数对照表/));
+    expect(claimed).toBe(true);
+    expect(useGameStore.getState().activePanel).toBe('benchmarks');
+  });
+
+  it('只弹一次：uiStore 持久化已看过标记', () => {
+    expect(useUIStore.getState().sandboxDisclaimerSeen).toBe(false);
+    useUIStore.getState().setSandboxDisclaimerSeen();
+    expect(useUIStore.getState().sandboxDisclaimerSeen).toBe(true);
+    expect(localStorage.getItem('tokshop.sandboxDisclaimerSeen')).toBe('1');
+  });
+});
+
+describe('埋点工具', () => {
+  it('写入/读取/清空与数量统计', () => {
+    clearTelemetry();
+    expect(readTelemetry()).toEqual([]);
+
+    track('quiz_answer', 3, { questionId: 'q1', correct: true });
+    track('quiz_answer', 4, { questionId: 'q2', correct: false });
+
+    expect(countTelemetry('quiz_answer')).toBe(2);
+    expect(readTelemetry()[0]).toMatchObject({ name: 'quiz_answer', day: 3 });
+
+    clearTelemetry();
+    expect(readTelemetry()).toEqual([]);
+  });
+});

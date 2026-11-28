@@ -21,7 +21,15 @@ import { GOALS } from './data/goals';
 import { startCertificateApplication } from './systems/TaskSystem';
 import { startCampaign } from './systems/MarketingSystem';
 import { CERT_DEFINITION_MAP } from './data/certificates';
+import { IDENTITIES } from './data/identities';
+import { OPENING_CHAIN_ID } from './data/storyChains';
+import { ALL_STORY_NODES } from './data/storyNodes';
+import { pickStoryNode, recordStoryChoice, hasPendingStoryBeat } from './engine/StoryDirector';
 import type { GameState, IdentityId, DifficultyId, RegionId, GameEvent, EventChoice } from './types';
+import { computeNetWorth } from './engine/valuation';
+import { mulberry32, SIM_RANDOM_SEED } from './simulationState';
+import { claimOnboardingReward } from './systems/OnboardingSystem';
+import { makeTestOrder } from './testFixtures';
 
 const REGION: RegionId = 'UK';
 
@@ -164,19 +172,35 @@ function playerAct(state: GameState, day: number, strategy: Strategy = 'active')
   return s;
 }
 
-/** 选项期望收益评分：成功率加权成功/失败金币效果 - 选择成本 */
-function choiceScore(choice: EventChoice): number {
+/** 选项期望收益评分：成功率加权金币效果 - 选择成本 - 库存损失 */
+function choiceScore(choice: EventChoice, state: GameState): number {
   const cost = choice.cost ?? 0;
   const goldOf = (fx: EventChoice['successEffects']) =>
     fx.reduce((a, e) => a + (e.type === 'gold' ? e.value : 0), 0);
+  const inventoryLoss = choice.successEffects.reduce((sum, effect) => {
+    if (effect.type !== 'inventory' || effect.value >= 0) return sum;
+    const lostQty = Math.min(-effect.value, state.inventory.reduce((total, item) =>
+      total + (effect.target === 'all' || item.productId === effect.target ? item.quantity : 0), 0));
+    const unitCost = effect.target === 'all'
+      ? state.inventory.reduce((total, item) => total + (getProduct(item.productId)?.cost ?? 0) * item.quantity, 0) /
+        Math.max(1, state.inventory.reduce((total, item) => total + item.quantity, 0))
+      : getProduct(effect.target)?.cost ?? 0;
+    return sum + lostQty * unitCost;
+  }, 0);
   const sr = typeof choice.successRate === 'number' ? choice.successRate : 0.5;
-  return sr * goldOf(choice.successEffects) + (1 - sr) * goldOf(choice.failEffects) - cost;
+  return sr * goldOf(choice.successEffects) + (1 - sr) * goldOf(choice.failEffects) - cost - inventoryLoss;
 }
 
-function resolveEvent(state: GameState, event: GameEvent): GameState {
-  // 理性选择：取期望金币收益最高的选项
-  const choice = event.choices.reduce(
-    (best, c) => (choiceScore(c) > choiceScore(best) ? c : best),
+function resolveEvent(state: GameState, event: GameEvent, strategy: Strategy): GameState {
+  // 不可逆剧情也按玩法风格选择：被动经营求稳，主动/激进经营选择扩张与融资。
+  const preferredId = event.id === 'act2_fork'
+    ? (strategy === 'passive' ? 'steady' : 'expand')
+    : event.id === 'act3_choice'
+      ? (strategy === 'passive' ? 'independent' : 'investor')
+      : undefined;
+  const preferred = event.choices.find((choice) => choice.id === preferredId);
+  const choice = preferred ?? event.choices.reduce(
+    (best, c) => (choiceScore(c, state) > choiceScore(best, state) ? c : best),
     event.choices[0],
   );
   const { effects } = resolveEventChoice(choice);
@@ -188,7 +212,20 @@ function resolveEvent(state: GameState, event: GameEvent): GameState {
   next = applyCommands(next, effects);
   const expiry = nextCooldownDay(next, event);
   if (expiry !== undefined) next = { ...next, eventCooldowns: { ...next.eventCooldowns, [event.id]: expiry } };
+  if (ALL_STORY_NODES.some((node) => node.id === event.id)) {
+    const entry = recordStoryChoice(next, event.id, choice.id);
+    next = { ...next, storyLog: [...(next.storyLog ?? []), entry] };
+  }
   return next;
+}
+
+interface EventStats {
+  random: number;
+  chain: number;
+  story: number;
+  audit: number;
+  goldDelta: number;
+  byId: Record<string, { count: number; goldDelta: number }>;
 }
 
 interface SimResult {
@@ -206,9 +243,23 @@ interface SimResult {
   cash60: number;
   cash90: number;
   cash120: number;
+  randomEvents: number;
+  chainEvents: number;
+  storyNodes: number;
+  auditEvents: number;
+  eventGoldDelta: number;
+  eventBreakdown: Record<string, { count: number; goldDelta: number }>;
 }
 
-function finish(reason: string, day: number, state: GameState, netWorth: number, events: number, cash: Record<number, number>): SimResult {
+function finish(
+  reason: string,
+  day: number,
+  state: GameState,
+  netWorth: number,
+  events: number,
+  cash: Record<number, number>,
+  stats: EventStats,
+): SimResult {
   const p = state.player;
   return {
     reason,
@@ -225,6 +276,12 @@ function finish(reason: string, day: number, state: GameState, netWorth: number,
     cash60: cash[60] ?? 0,
     cash90: cash[90] ?? 0,
     cash120: cash[120] ?? 0,
+    randomEvents: stats.random,
+    chainEvents: stats.chain,
+    storyNodes: stats.story,
+    auditEvents: stats.audit,
+    eventGoldDelta: Math.round(stats.goldDelta),
+    eventBreakdown: stats.byId,
   };
 }
 
@@ -238,10 +295,32 @@ function simulate(
   useGameStore.getState().initNewGame({ identityId, difficultyId, region: REGION });
   let state: GameState = useGameStore.getState();
   let events = 0;
+  let activeChainId = state.activeChainId;
+  const eventStats: EventStats = {
+    random: 0,
+    chain: 0,
+    story: 0,
+    audit: 0,
+    goldDelta: 0,
+    byId: {},
+  };
   const cash: Record<number, number> = {};
   const traceLines: string[] = [];
   const traceDone = (r: SimResult) => {
-    if (trace) writeArtifact('sim_diag.txt', traceLines.join('\n'));
+    if (trace) {
+      writeArtifact('sim_diag.txt', traceLines.join('\n'));
+      writeArtifact(
+        'story_calibration.txt',
+        [
+          `配置：${identityId}/${difficultyId}/${strategy}`,
+          `结果：${r.reason}@D${r.day} | 随机 ${r.randomEvents} | 剧情节点 ${r.storyNodes} | 链事件 ${r.chainEvents} | 稽查 ${r.auditEvents}`,
+          `事件现金净变化：$${r.eventGoldDelta}`,
+          ...Object.entries(eventStats.byId)
+            .sort((a, b) => b[1].count - a[1].count)
+            .map(([id, stat]) => `${id}: ${stat.count} 次，现金 $${Math.round(stat.goldDelta)}`),
+        ].join('\n') + '\n',
+      );
+    }
     return r;
   };
   let netWorth = 0;
@@ -249,16 +328,69 @@ function simulate(
     state = playerAct(state, day, strategy);
     const ctx = runDay(state, day);
     let next: GameState = { ...ctx.state, orders: [...ctx.state.orders, ...ctx.newOrders] };
-    const triggered = tryTriggerEvent(next, EVENTS.filter((e) => !e.chainId));
-    if (triggered) {
+
+    // store 在事件调度前判定结束；模拟器也必须先判，不能让当天事件把已超期/已破产的局救活。
+    const preEventPlayer = next.player;
+    netWorth = computeNetWorth(next);
+    if (preEventPlayer.gold <= -500) {
+      return traceDone(finish('bankruptcy', day, next, netWorth, events, cash, eventStats));
+    }
+    if (!probe && next.goal && !hasPendingStoryBeat(next) && preEventPlayer.shopLevel >= next.goal.shopLevel && netWorth >= next.goal.netWorth) {
+      return traceDone(finish('victory', day, next, netWorth, events, cash, eventStats));
+    }
+    if (!probe && next.goal && day > next.goal.day) {
+      return traceDone(finish('deadline', day, next, netWorth, events, cash, eventStats));
+    }
+
+    // 与 gameStore.advanceOneDay 保持同一调度顺序：开业切链 → 稽查 → 剧情节点
+    // → 非链随机事件 → 当前剧情链。旧模拟器漏掉剧情节点且 normal/hard 永远卡在
+    // OPENING_CHAIN，测到的并不是玩家实际会玩到的内容。
+    const needsOpening = getRequiredCertIds(next.difficultyId).length > 0;
+    const nowOpen = isShopOpen(next);
+    let chainId = activeChainId;
+    if (needsOpening && !nowOpen) chainId = OPENING_CHAIN_ID;
+    else if (needsOpening && nowOpen && chainId === OPENING_CHAIN_ID) {
+      chainId = IDENTITIES[next.identityId ?? 'entrepreneur'].storyChainId;
+    }
+    activeChainId = chainId;
+    next = { ...next, activeChainId: chainId };
+
+    const applyEvent = (event: GameEvent, kind: 'random' | 'chain' | 'story' | 'audit') => {
+      const before = next.player.gold;
+      next = resolveEvent(next, event, strategy);
+      const delta = next.player.gold - before;
       events++;
-      next = resolveEvent(next, triggered);
-    } else {
-      const chainEv = driveChainEvent(next, next.activeChainId, EVENTS);
-      if (chainEv) {
-        events++;
-        next = resolveEvent(next, chainEv);
+      eventStats[kind]++;
+      eventStats.goldDelta += delta;
+      const stat = eventStats.byId[event.id] ?? { count: 0, goldDelta: 0 };
+      stat.count++;
+      stat.goldDelta += delta;
+      eventStats.byId[event.id] = stat;
+      if (trace) traceLines.push(`EVT D${day} kind=${kind} id=${event.id} goldDelta=${Math.round(delta)}`);
+    };
+
+    const eventsBeforeAudit = events;
+    if (ctx.auditTriggered) {
+      const auditEvent = driveChainEvent(next, 'TAX_CHAIN', EVENTS);
+      if (auditEvent) applyEvent(auditEvent, 'audit');
+    }
+    if (events === eventsBeforeAudit) {
+      const storyNode = pickStoryNode(next);
+      if (storyNode) {
+        applyEvent(storyNode, 'story');
+      } else {
+        const triggered = tryTriggerEvent(next, EVENTS.filter((e) => !e.chainId));
+        if (triggered) {
+          applyEvent(triggered, 'random');
+        } else {
+          const chainEvent = driveChainEvent(next, chainId, EVENTS);
+          if (chainEvent) applyEvent(chainEvent, 'chain');
+        }
       }
+    }
+    // Store 在事件调度之后、没有事件占用当天时发放引导奖励。
+    if (events === eventsBeforeAudit) {
+      next = claimOnboardingReward(next, day);
     }
     state = next;
     if (trace) {
@@ -269,37 +401,110 @@ function simulate(
       );
     }
     const p = state.player;
-    const invValue = state.inventory.reduce((a, i) => a + (getProduct(i.productId)?.cost ?? 0) * i.quantity, 0);
-    const debt = state.loans.reduce((a, l) => a + l.repayAmount, 0);
-    netWorth = Math.round((p.gold + invValue - debt) * 100) / 100;
-    if (p.gold <= -500) return traceDone(finish('bankruptcy', day, state, netWorth, events, cash));
-    if (probe) {
-      // 探针模式：忽略通关，仅记录净资产轨迹（用于目标数值标定）
-      if ([60, 120, 180, 240, 300].includes(day)) {
-        traceLines.push(`PROBE D${day} gold=${Math.round(p.gold)} Lv=${p.shopLevel} NW=${netWorth}`);
-      }
-    } else if (state.goal && p.shopLevel >= state.goal.shopLevel && netWorth >= state.goal.netWorth) {
-      return traceDone(finish('victory', day, state, netWorth, events, cash));
-    } else if (state.goal && day > state.goal.day) {
-      // 与 store 一致：超过目标期限未达成 → 结束
-      return traceDone(finish('deadline', day, state, netWorth, events, cash));
+    netWorth = computeNetWorth(state);
+    if (probe && [60, 120, 180, 240, 300].includes(day)) {
+      traceLines.push(`PROBE D${day} gold=${Math.round(p.gold)} Lv=${p.shopLevel} NW=${netWorth}`);
     }
     if (day === 31) cash[30] = Math.round(p.gold);
     if (day === 61) cash[60] = Math.round(p.gold);
     if (day === 91) cash[90] = Math.round(p.gold);
     if (day === 121) cash[120] = Math.round(p.gold);
   }
-  return traceDone(finish('timeout', 365, state, netWorth, events, cash));
+  return traceDone(finish('timeout', 365, state, netWorth, events, cash, eventStats));
 }
 
 describe('playtest simulation', () => {
   // 固定随机种子：模拟结果必须可复现，否则 CI 会随机变红
   beforeEach(() => {
-    vi.spyOn(Math, 'random').mockImplementation(mulberry32(20261104));
+    vi.spyOn(Math, 'random').mockImplementation(mulberry32(SIM_RANDOM_SEED));
   });
   afterEach(() => {
     vi.restoreAllMocks();
   });
+
+  it('净资产口径与真实 Store 一致：售价高于成本时按售价计库存', () => {
+    useGameStore.getState().initNewGame({ identityId: 'entrepreneur', difficultyId: 'easy', region: REGION });
+    const base = useGameStore.getState();
+    const product = getProduct('prod_stanup_cup')!;
+    const sellingPrice = product.basePrice + 20;
+    useGameStore.setState({
+      ...base,
+      gamePhase: 'playing',
+      goal: undefined,
+      player: { ...base.player, day: 1, gold: 1000, shopLevel: 1 },
+      inventory: [
+        { productId: product.id, quantity: 10, inboundQuantity: 0, warehouseType: 'self', isListed: false, sellingPrice },
+        { productId: product.id, quantity: 4, inboundQuantity: 0, warehouseType: 'self', isListed: false },
+      ],
+      orders: [],
+      loans: [{ id: 'test-loan', type: 'bank', principal: 200, repayAmount: 200, dueDay: 30, takenDay: 0 }],
+      onboardingRewardClaimed: false,
+      netWorthHistory: [],
+    });
+
+    useGameStore.getState().skipToNextDay();
+    const storeState = useGameStore.getState();
+    const storeNetWorth = storeState.netWorthHistory!.at(-1)!;
+    const costBasedNetWorth = storeState.player.gold
+      + (product.cost * 10 + product.basePrice * 4)
+      - 200;
+
+    expect(sellingPrice).toBeGreaterThan(product.cost);
+    expect(computeNetWorth(storeState)).toBe(storeNetWorth);
+    expect(storeNetWorth).toBeGreaterThan(costBasedNetWorth);
+    expect(storeNetWorth).toBeCloseTo(storeState.player.gold + sellingPrice * 10 + product.basePrice * 4 - 200, 2);
+  });
+
+  it('新手引导奖励与 Store 一致：满足条件一次性 +$500 并记账', () => {
+    useGameStore.getState().initNewGame({ identityId: 'entrepreneur', difficultyId: 'easy', region: REGION });
+    const base = useGameStore.getState();
+    const eligible: GameState = {
+      ...base,
+      player: { ...base.player, shopLevel: 2 },
+      orders: [makeTestOrder({ status: 'delivered' })],
+    };
+
+    const rewarded = claimOnboardingReward(eligible, 8);
+    expect(rewarded.player.gold).toBe(eligible.player.gold + 500);
+    expect(rewarded.onboardingRewardClaimed).toBe(true);
+    expect(rewarded.cashLedger).toContainEqual({ day: 8, kind: 'otherRevenue', amount: 500, label: '新手引导奖励' });
+    expect(rewarded.cashTotal).toBe((eligible.cashTotal ?? 0) + 500);
+    expect(claimOnboardingReward(rewarded, 9)).toBe(rewarded);
+  });
+
+  it('新手引导奖励缺少任一条件时不发放', () => {
+    useGameStore.getState().initNewGame({ identityId: 'entrepreneur', difficultyId: 'easy', region: REGION });
+    const base = useGameStore.getState();
+    const eligible: GameState = {
+      ...base,
+      player: { ...base.player, shopLevel: 2 },
+      orders: [makeTestOrder({ status: 'delivered' })],
+    };
+    const ineligible: GameState[] = [
+      { ...eligible, inventory: [] },
+      { ...eligible, orders: [makeTestOrder({ status: 'pending' })] },
+      { ...eligible, player: { ...eligible.player, shopLevel: 1 } },
+      { ...eligible, onboardingRewardClaimed: true },
+    ];
+    for (const state of ineligible) expect(claimOnboardingReward(state)).toBe(state);
+  });
+
+  // 重播一致性守卫（#23）：标定数字必须只由"配置 + 种子"决定。
+  // 曾经 ReputationSystem 用模块级计数器（reviewSeq/reorderSeq，以及 orderId.length）
+  // 当评价/复购的骰面种子，于是前面跑过几局会改变后面每一局的经济走势——
+  // 同一份 hard 格子在整跑 test:sim 时读 0%、单独跑时读 50%，标定完全不可信。
+  it('重播一致性：同一配置在任意执行顺序下结果必须一致', () => {
+    const replay = () => {
+      vi.spyOn(Math, 'random').mockImplementation(mulberry32(SIM_RANDOM_SEED));
+      return simulate('entrepreneur', 'hard', 'active');
+    };
+    const first = replay();
+    expect(replay()).toEqual(first);
+    // 中间插入别的配置，再重播：任何跨局共享状态都会在这里暴露
+    simulate('veteran', 'normal', 'aggressive');
+    expect(replay()).toEqual(first);
+  });
+
   it('runs the economy headlessly and reports', () => {
     const identities: IdentityId[] = ['entrepreneur', 'veteran', 'student'];
     const difficulties: DifficultyId[] = ['easy', 'normal', 'hard'];
@@ -375,6 +580,9 @@ describe('playtest simulation', () => {
     // 固定随机种子：标定必须可复现，否则 4 局的胜率会在 25%~100% 之间抖动，
     // 断言要么失效要么随机变红。
     const winRate: Record<string, Record<string, number>> = {};
+    const storyCalibration: string[] = [
+      '=== 事件经济标定（每格 4 局，下表为每局平均触发次数 / 现金净变化）===',
+    ];
 
     for (const st of strategies) {
       winRate[st] = {};
@@ -387,27 +595,62 @@ describe('playtest simulation', () => {
         const days = rs.filter((r) => r.reason === 'victory').map((r) => r.day).sort((a, b) => a - b);
         const median = days.length ? days[Math.floor(days.length / 2)] : null;
         cells.push(`${(rate * 100).toFixed(0)}%${median !== null ? `@D${median}` : ''}`.padEnd(18));
+
+        const avg = (key: 'randomEvents' | 'chainEvents' | 'storyNodes' | 'auditEvents' | 'eventGoldDelta') =>
+          Math.round(rs.reduce((sum, r) => sum + r[key], 0) / TRIALS);
+        storyCalibration.push(
+          `\n[${st}/${diff}] 随机 ${avg('randomEvents')} | 链 ${avg('chainEvents')} | ` +
+            `剧情节点 ${avg('storyNodes')} | 稽查 ${avg('auditEvents')} | 现金 $${avg('eventGoldDelta')}`,
+        );
+        const totals: Record<string, { count: number; goldDelta: number }> = {};
+        for (const r of rs) {
+          for (const [id, stat] of Object.entries(r.eventBreakdown)) {
+            const total = totals[id] ?? { count: 0, goldDelta: 0 };
+            total.count += stat.count;
+            total.goldDelta += stat.goldDelta;
+            totals[id] = total;
+          }
+        }
+        for (const [id, stat] of Object.entries(totals).sort((a, b) => b[1].count - a[1].count)) {
+          const kind = ALL_STORY_NODES.some((node) => node.id === id)
+            ? '剧情'
+            : EVENTS.find((event) => event.id === id)?.chainId
+              ? '链'
+              : '随机';
+          storyCalibration.push(
+            `  ${kind} ${id}: ${(stat.count / TRIALS).toFixed(1)} 次/局，现金 $${Math.round(stat.goldDelta / TRIALS)}/局`,
+          );
+        }
       }
       lines.push(st.padEnd(12) + cells.join(''));
     }
 
     lines.push('');
     lines.push('目标：passive 在 easy 能赢、在 hard 明显吃力；active 三档可赢；aggressive 最快。');
+    lines.push(
+      `hard 胜率：passive ${(winRate.passive.hard * 100).toFixed(0)}% / ` +
+        `active ${(winRate.active.hard * 100).toFixed(0)}% / ` +
+        `aggressive ${(winRate.aggressive.hard * 100).toFixed(0)}%`,
+    );
     writeArtifact('calibration.txt', lines.join('\n') + '\n');
+    writeArtifact('story_calibration.txt', storyCalibration.join('\n') + '\n');
     console.log(lines.join('\n'));
 
-    // 断言（固定种子后可稳定复现）：
     // - easy / normal：任何玩法都能通关（内容可达）
-    // - hard：定价修复后（2026-11-04），所有策略都能通关，但通关时间更长
-    // TODO: 实施经济根因修复 #4（贷款额度上限 + 破产可达）后，hard 应再次出现失败
     for (const diff of difficulties) {
       for (const st of strategies) {
         if (diff !== 'hard') expect(winRate[st][diff]).toBeGreaterThanOrEqual(0.75);
       }
     }
-    // hard 难度现在 100% 通关（定价修复后），但通关天数应明显长于 easy/normal
-    expect(winRate.passive.hard).toBeGreaterThanOrEqual(0.75);
+    // - hard：会玩的人才过得去。active / aggressive 必须能通关（可达性），
+    //   passive 必须明显吃力（难度梯度真实存在）。
     expect(winRate.active.hard).toBeGreaterThanOrEqual(0.75);
+    expect(winRate.aggressive.hard).toBeGreaterThanOrEqual(0.75);
+    expect(winRate.passive.hard).toBeLessThanOrEqual(0.5);
+    // 2026-11-18：passive.hard 曾经也断言"必须 ≥0.75"，那是在随机事件每天必弹、
+    // 剧情链从未推进的星饥经济上量出来的（链上成本没生效）。事件降频 + 修掉
+    // ReputationSystem 的顺序依赖之后重测为 25%，符合上面那句设计目标，故改为上限守卫。
+    // 链推进节奏与链事件幅度仍未做正式标定（#24），调这两格前先跑 npm run test:sim 对照。
   });
 
   it('策略梯度存在：aggressive 通关快于 passive', () => {
@@ -458,18 +701,8 @@ describe('playtest simulation', () => {
     useGameStore.getState().initNewGame({ identityId: 'entrepreneur', difficultyId: 'normal', region: REGION });
     const state: GameState = useGameStore.getState();
 
-    // 计算采购前净资产
-    const calcNetWorth = (s: GameState): number => {
-      const invValue = s.inventory.reduce((a, i) => {
-        const product = getProduct(i.productId);
-        const price = i.sellingPrice ?? product?.basePrice ?? 0;
-        return a + price * i.quantity;
-      }, 0);
-      const debt = s.loans.reduce((a, l) => a + l.repayAmount, 0);
-      return Math.round((s.player.gold + invValue - debt) * 100) / 100;
-    };
-
-    const netWorthBefore = calcNetWorth(state);
+    // 计算采购前净资产（与 Store、两个模拟器共用同一口径）
+    const netWorthBefore = computeNetWorth(state);
     const goldBefore = state.player.gold;
 
     // 采购商品（花 $500）
@@ -493,7 +726,7 @@ describe('playtest simulation', () => {
       }
       newState = { ...newState, inventory: newInv };
 
-      const netWorthAfter = calcNetWorth(newState);
+      const netWorthAfter = computeNetWorth(newState);
 
       // 采购是资产形态转换（现金 → 在途库存），净资产应基本不变
       // 允许少量误差（由于采购折扣等）
@@ -502,14 +735,3 @@ describe('playtest simulation', () => {
     }
   });
 });
-
-/** mulberry32：确定性 PRNG（仅测试用） */
-function mulberry32(a: number): () => number {
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}

@@ -17,8 +17,21 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
+      # 单测：*.sim.test.ts 已由 vitest.config.ts 排除（见下方 sim job），本地约 6s
       - run: npm test
       - run: npm run build
       # 平衡数值表必须与源码同步（改了 goals/difficulties/regions 却忘了重新生成会在这里红）
       - run: npm run balance:doc
       - run: git diff --exit-code docs/design/Balance_Table.md
+
+  sim:
+    # 整局经济模拟（三策略标定矩阵 + 完整试玩）：慢，但与单测无依赖，拆独立 job 并行跑
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:sim

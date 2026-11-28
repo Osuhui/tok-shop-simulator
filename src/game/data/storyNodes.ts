@@ -4,7 +4,7 @@
 // - 每节点正文 ≤120 字 + 3 档变体句（按 trust 分档）
 // - 节点以 GameEvent 形式定义，复用现有事件系统
 // ============================================================
-import type { GameEvent, GameState, RelationId } from '../types';
+import type { GameEvent, GameState, RelationId, GameCommand } from '../types';
 
 /** 变体句：按关系信任值分三档 */
 interface VariantText {
@@ -29,10 +29,11 @@ export interface StoryChoice {
   id: string;
   text: string;
   successRate: number;
-  effects: Array<{
-    type: string;
-    [key: string]: unknown;
-  }>;
+  /**
+   * 效果必须是 GameCommand 判别联合的成员：
+   * 写错 type / 拼错字段在编译期就会报错，不会等到运行时撞上 EffectBus 的 assertNever。
+   */
+  effects: GameCommand[];
 }
 
 // ============================================================
@@ -67,7 +68,7 @@ export const open_entrepreneur: StoryNodeDef = {
       ],
     },
   ],
-  triggerWhen: (state) => state.identityId === 'entrepreneur' && state.player.day === 1,
+  triggerWhen: (state) => state.identityId === 'entrepreneur' && state.player.day <= 2,
   cooldownDays: 999,
 };
 
@@ -102,7 +103,7 @@ export const open_veteran: StoryNodeDef = {
       ],
     },
   ],
-  triggerWhen: (state) => state.identityId === 'veteran' && state.player.day === 1,
+  triggerWhen: (state) => state.identityId === 'veteran' && state.player.day <= 2,
   cooldownDays: 999,
 };
 
@@ -134,7 +135,7 @@ export const open_student: StoryNodeDef = {
       effects: [{ type: 'flag', id: 'pending_grant', value: true, description: '等待补贴审批' }],
     },
   ],
-  triggerWhen: (state) => state.identityId === 'student' && state.player.day === 1,
+  triggerWhen: (state) => state.identityId === 'student' && state.player.day <= 2,
   cooldownDays: 999,
 };
 
@@ -220,7 +221,7 @@ export const act2_fork: StoryNodeDef = {
   ],
   triggerWhen: (state) => {
     const progress = state.player.day / (state.goal?.day ?? 180);
-    return progress >= 0.60 && !(state.storyFlags?.['act2_route_chosen'] ?? false);
+    return progress >= 0.60;
   },
   cooldownDays: 999,
 };
@@ -237,8 +238,7 @@ export const act3_choice: StoryNodeDef = {
       successRate: 1,
       effects: [
         { type: 'gold', value: 50000, description: '融资到账' },
-        { type: 'flag', id: 'pact_investor', value: true, description: '融资契约' },
-        { type: 'rule', rule: { kind: 'cost_mult', key: 'operating', mult: 0.7, days: 999 }, description: '利润率下降' },
+        { type: 'pact', pact: { kind: 'investor', share: 0.3, note: '融资后分出 30% 经营利润' }, description: '融资契约' },
       ],
     },
     {
@@ -258,7 +258,7 @@ export const act3_choice: StoryNodeDef = {
   ],
   triggerWhen: (state) => {
     const progress = state.player.day / (state.goal?.day ?? 180);
-    return progress >= 0.90 && !(state.storyFlags?.['act3_final_choice'] ?? false);
+    return progress >= 0.90;
   },
   cooldownDays: 999,
 };
@@ -648,7 +648,7 @@ export const act3_last_order: StoryNodeDef = {
   ],
   triggerWhen: (state) => {
     const progress = state.player.day / (state.goal?.day ?? 180);
-    return progress >= 0.90 && !(state.storyFlags?.['last_order_done'] ?? false);
+    return progress >= 0.90;
   },
   cooldownDays: 999,
 };
@@ -712,13 +712,13 @@ export const end_newgame_plus: StoryNodeDef = {
       id: 'continue',
       text: '继续',
       successRate: 1,
-      effects: [],
+      effects: [{ type: 'flag', id: 'endgame_complete', value: true, description: '完成终局回顾' }],
     },
     {
       id: 'restart',
       text: '重新开始',
       successRate: 1,
-      effects: [],
+      effects: [{ type: 'flag', id: 'endgame_complete', value: true, description: '完成终局回顾' }],
     },
   ],
   triggerWhen: (state) => (state.storyFlags?.['reviewed'] ?? false),
@@ -771,7 +771,7 @@ export function toGameEvent(node: StoryNodeDef): GameEvent {
       id: c.id,
       text: c.text,
       successRate: c.successRate,
-      successEffects: c.effects as never[],
+      successEffects: c.effects,
       failEffects: [],
     })),
     cooldownDays: node.cooldownDays,

@@ -1,6 +1,6 @@
 import React, { Suspense } from 'react';
 import { Canvas } from '@react-three/fiber';
-import { Environment, PerspectiveCamera } from '@react-three/drei';
+import { PerspectiveCamera } from '@react-three/drei';
 import { Office } from './Office';
 import { Lighting } from './Lighting';
 import { useGameStore } from '../../stores/gameStore';
@@ -11,13 +11,17 @@ export const GameScene: React.FC = () => {
   return (
     <div className="absolute inset-0">
       <Canvas shadows dpr={[1, 2]} gl={{ antialias: true, alpha: false }}>
-        <Suspense fallback={null}>
+        <color attach="background" args={['#1e1b2e']} />
+        <Suspense fallback={
+          <mesh>
+            <boxGeometry args={[1, 1, 1]} />
+            <meshStandardMaterial color="#6b21a8" wireframe />
+          </mesh>
+        }>
           <PerspectiveCamera makeDefault position={[8, 10, 8]} fov={50} />
           <Lighting />
-          <Environment preset="city" />
 
           {activeScene === 'office' && <Office />}
-          {/* 其他场景在后续Phase添加 */}
         </Suspense>
       </Canvas>
 

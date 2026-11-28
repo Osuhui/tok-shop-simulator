@@ -6,6 +6,7 @@ import { formatGold, formatDay } from '../../utils/format';
 import { ProgressBar } from '../ui/ProgressBar';
 import { SPEED_LABELS } from '../../game/types';
 import type { GameSpeed } from '../../game/types';
+import { summarizeReceivables } from '../../game/systems/Receivables';
 
 const speeds: GameSpeed[] = ['pause', '1x', '2x', '4x', '8x'];
 
@@ -17,6 +18,8 @@ export const TopBar: React.FC = () => {
   const skipToNextDay = useGameStore(s => s.skipToNextDay);
   const gamePhase = useGameStore(s => s.gamePhase);
   const notifications = useGameStore(s => s.notifications);
+  useGameStore(s => s.orders);
+  const receivables = summarizeReceivables(useGameStore.getState());
   const toggleNotifications = useUIStore(s => s.toggleNotifications);
   const toggleSettings = useUIStore(s => s.toggleSettings);
   const [collapsed, setCollapsed] = useState(false);
@@ -40,6 +43,15 @@ export const TopBar: React.FC = () => {
         {!collapsed && (
           <div className="flex items-center gap-2 md:gap-3 flex-wrap justify-center">
             <ResourceBadge icon="💰" value={formatGold(player.gold)} color="text-amber-400" />
+            {receivables.totalAmount > 0 && (
+              <div className="hidden xl:flex items-center gap-1" title={`预计 Day ${receivables.earliestPaymentDay} 起回款`}>
+                <span className="text-sm">📦</span>
+                <span className="text-xs font-bold font-mono tabular-nums text-cyan-300">
+                  应收 {formatGold(receivables.totalAmount)}
+                </span>
+                <span className="text-[10px] text-slate-500">D{receivables.earliestPaymentDay}</span>
+              </div>
+            )}
             <HealthBadge value={player.healthScore} />
             <span className="text-xs text-slate-500 hidden md:inline">
               ⭐ <span className="text-slate-300 font-mono">{player.reputation}</span>

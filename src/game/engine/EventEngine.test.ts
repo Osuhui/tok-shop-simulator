@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { eventConditionMet, driveChainEvent } from './EventEngine';
+import { eventConditionMet, driveChainEvent, tryTriggerEvent } from './EventEngine';
 import { createTestState } from '../testFixtures';
 import type { GameEvent, CertId, Certificate } from '../types';
 
@@ -68,5 +68,50 @@ describe('EventEngine · 筹备开店链', () => {
     const ev2 = driveChainEvent(hardPreowned, 'OPENING_CHAIN', POOL);
     expect(ev2).not.toBeNull();
     expect(ev2?.id).not.toBe('evt_open_BUSINESS_LICENSE');
+  });
+});
+
+// ============================================================
+// 随机事件触发频率（Round 11 §3.2）
+// probability 的语义是"当日触发概率"，不是"选哪个事件"的相对权重。
+// 旧实现从不 gate 是否触发，只要有一个候选就必定弹窗——中后期十几条
+// 事件同时满足条件，于是每天强制打断一次做选择题。
+// ============================================================
+describe('EventEngine · 随机事件降频', () => {
+  const randomEv = (id: string, probability: number): GameEvent => ({
+    id,
+    title: 't',
+    description: 'd',
+    type: 'neutral',
+    triggerCondition: { minDay: 1, probability },
+    choices: [],
+    cooldownDays: 0,
+  });
+
+  const fireRate = (pool: GameEvent[], trials = 4000): number => {
+    const state = createTestState();
+    let fired = 0;
+    for (let i = 0; i < trials; i++) if (tryTriggerEvent(state, pool) !== null) fired++;
+    return fired / trials;
+  };
+
+  it('probability 真正 gate 触发：8 条各 5% 只弹约 1/3 的天数，而不是天天弹', () => {
+    // 并集概率 1 − 0.95^8 ≈ 0.34；旧实现恒等于 1.0
+    const rate = fireRate(Array.from({ length: 8 }, (_, i) => randomEv(`evt_${i}`, 0.05)));
+    expect(rate).toBeGreaterThan(0.2);
+    expect(rate).toBeLessThan(0.5);
+  });
+
+  it('单条事件的触发率就是它自己的 probability', () => {
+    expect(fireRate([randomEv('evt_single', 0.06)])).toBeCloseTo(0.06, 1);
+  });
+
+  it('可选事件再多也被上限压住（~2 天一次，不会退化成每日弹窗）', () => {
+    const rate = fireRate(Array.from({ length: 20 }, (_, i) => randomEv(`evt_${i}`, 0.3)));
+    expect(rate).toBeLessThanOrEqual(0.5);
+  });
+
+  it('没有候选事件时不触发', () => {
+    expect(tryTriggerEvent(createTestState(), [])).toBeNull();
   });
 });

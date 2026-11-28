@@ -130,3 +130,39 @@ export function hasSellableStock(state: GameState, productId?: string): boolean 
 export function totalStock(inventory: InventoryItem[]): number {
   return inventory.reduce((sum, i) => sum + i.quantity, 0);
 }
+
+/** 构建本次订单生成的共享可售配额；额外订单用于尚未并入 state.orders 的预留需求。 */
+export function buildAvailableStock(
+  state: GameState,
+  additionalPendingOrders: Order[] = [],
+): Map<string, number> {
+  const additionalDemand = new Map<string, number>();
+  for (const order of additionalPendingOrders) {
+    if (order.status !== 'pending') continue;
+    const key = inventoryKey(order.productId, order.shippingType);
+    additionalDemand.set(key, (additionalDemand.get(key) ?? 0) + order.quantity);
+  }
+
+  const stock = new Map<string, number>();
+  for (const item of state.inventory) {
+    const key = inventoryKey(item.productId, item.warehouseType);
+    const reserved = pendingDemand(state, item.productId, item.warehouseType)
+      + (additionalDemand.get(key) ?? 0);
+    stock.set(key, Math.max(0, item.quantity - reserved));
+  }
+  return stock;
+}
+
+/** 从共享配额中预占指定数量，返回实际可分配数量。 */
+export function reserveStock(
+  stock: Map<string, number>,
+  productId: string,
+  warehouseType: WarehouseType,
+  requestedQty: number,
+): number {
+  const key = inventoryKey(productId, warehouseType);
+  const remaining = stock.get(key) ?? 0;
+  const reserved = Math.min(Math.max(0, requestedQty), remaining);
+  if (reserved > 0) stock.set(key, remaining - reserved);
+  return reserved;
+}

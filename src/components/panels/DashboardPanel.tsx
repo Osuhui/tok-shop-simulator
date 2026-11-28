@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import { Panel } from '../ui/Panel';
 import { useGameStore } from '../../stores/gameStore';
 import { useCashToday } from '../../hooks/useCashToday';
@@ -7,10 +7,13 @@ import { formatGold, formatDay, formatNumber } from '../../utils/format';
 import { REGIONS } from '../../game/data/regions';
 import { getProduct } from '../../game/data/products';
 import { KPI_GLOSSARY } from '../../game/data/glossary';
-import { KpiCard, OnboardStep } from './dashboard/widgets';
+import { KpiCard, OnboardStep, FlowCard } from './dashboard/widgets';
 import { GoalCard } from './dashboard/GoalCard';
 import { OpeningCard } from './dashboard/OpeningCard';
-import { RegionCard, DictionaryCard } from './dashboard/InfoCards';
+import { RegionCard, DictionaryCard, BenchmarkCard } from './dashboard/InfoCards';
+import { deriveFlow } from '../../game/systems/FlowMap';
+import { Tooltip } from '../ui/Tooltip';
+import { summarizeReceivables } from '../../game/systems/Receivables';
 
 interface Props {
   onClose: () => void;
@@ -27,15 +30,36 @@ export const DashboardPanel: React.FC<Props> = ({ onClose }) => {
   const certificates = useGameStore((s) => s.certificates);
   const difficultyId = useGameStore((s) => s.difficultyId);
   const activeChainId = useGameStore((s) => s.activeChainId);
+  const tax = useGameStore((s) => s.tax);
+  const reviews = useGameStore((s) => s.reviews);
+  const mainCategory = useGameStore((s) => s.mainCategory);
+  const storyFlags = useGameStore((s) => s.storyFlags);
   const applyAllOpeningCerts = useGameStore((s) => s.applyAllOpeningCerts);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
   const summary = useCashToday();
+
+  const flow = useMemo(
+    () =>
+      deriveFlow({
+        player,
+        certificates,
+        inventory,
+        orders,
+        tax,
+        reviews,
+        difficultyId,
+        mainCategory,
+        storyFlags,
+      }),
+    [player, certificates, inventory, orders, tax, reviews, difficultyId, mainCategory, storyFlags],
+  );
 
   const todayRevenue = summary.orderPayments + summary.otherRevenue;
   const todayExpenses = summary.totalExpenses;
   const dailyProfit = todayRevenue - todayExpenses;
 
   const pendingOrders = orders.filter((o) => o.status === 'pending').length;
+  const receivables = summarizeReceivables(useGameStore.getState());
   const shippedOrders = orders.filter((o) => o.status === 'shipped' || o.status === 'inTransit').length;
   const region = REGIONS[player.currentRegion];
 
@@ -60,9 +84,21 @@ export const DashboardPanel: React.FC<Props> = ({ onClose }) => {
     .filter((s) => s.id !== 'list' || unlistedCount > 0) // 上架步骤仅在存在未上架库存时出现
     .map((s) => ({ ...s, done: doneById[s.id] }));
 
+  const [expanded, setExpanded] = useState(false);
+
   return (
     <Panel title="📊 每日看板" onClose={onClose}>
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+      {/* ── 第一层：4 核心卡片（始终可见） ── */}
+      <FlowCard
+        done={flow.done}
+        total={flow.total}
+        nextTitle={flow.next?.step.title}
+        nextIndex={flow.next?.step.index}
+        nextWhy={flow.next?.step.why}
+        onOpen={() => setActivePanel('flow')}
+      />
+
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
         <KpiCard label="当前资金" value={formatGold(player.gold)} color="amber" hint={KPI_GLOSSARY['当前资金']} />
         <KpiCard
           label="今日利润"
@@ -70,59 +106,133 @@ export const DashboardPanel: React.FC<Props> = ({ onClose }) => {
           color={dailyProfit >= 0 ? 'emerald' : 'rose'}
           hint={KPI_GLOSSARY['今日利润']}
         />
-        <KpiCard label="今日支出" value={formatGold(todayExpenses)} color="slate" hint={KPI_GLOSSARY['今日支出']} />
-        <KpiCard label="游戏天数" value={formatDay(player.day)} color="purple" hint={KPI_GLOSSARY['游戏天数']} />
+        <KpiCard
+          label="在途应收"
+          value={formatGold(receivables.totalAmount)}
+          color="cyan"
+          hint={KPI_GLOSSARY['在途应收']}
+        />
+        <button
+          onClick={() => setActivePanel('logistics')}
+          className="glass p-3 text-center cursor-pointer hover:bg-slate-700/30 transition-colors rounded-lg"
+          title="点击查看物流"
+        >
+          <p className="text-xs text-slate-500 mb-1">
+            <Tooltip content={KPI_GLOSSARY['待处理订单']} widthClass="w-56">
+              <span className="cursor-help underline decoration-dotted decoration-slate-600">
+                待处理订单 <span className="text-slate-600">ⓘ</span>
+              </span>
+            </Tooltip>
+          </p>
+          <p className={`text-lg font-bold font-mono tabular-nums ${pendingOrders > 0 ? 'text-amber-400' : 'text-slate-400'}`}>
+            {pendingOrders}
+          </p>
+        </button>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
-        <KpiCard
-          label="待处理订单"
-          value={String(pendingOrders)}
-          color={pendingOrders > 0 ? 'amber' : 'slate'}
-          hint={KPI_GLOSSARY['待处理订单']}
-        />
-        <KpiCard label="运输中" value={String(shippedOrders)} color="cyan" hint={KPI_GLOSSARY['运输中']} />
-        <KpiCard label="今日新单" value={String(todayOrdersCount)} color="sky" hint={KPI_GLOSSARY['今日新单']} />
-        <KpiCard
-          label="累计完成"
-          value={formatNumber(player.totalOrdersCompleted)}
-          color="emerald"
-          hint={KPI_GLOSSARY['累计完成']}
-        />
-      </div>
-
-      {goal && (
-        <GoalCard player={player} goal={goal} netWorth={netWorth} netWorthHistory={netWorthHistory} />
+      {receivables.totalAmount > 0 && (
+        <div className="glass-panel mb-4 border-cyan-500/30 bg-cyan-500/5 p-3">
+          <p className="text-xs text-cyan-200">
+            💸 钱在路上：${receivables.totalAmount.toFixed(2)} 已发货待回款
+            {receivables.earliestPaymentDay !== null && (
+              <>，最近一笔预计 Day {receivables.earliestPaymentDay} 到账（{receivables.daysUntilEarliest} 天后）</>
+            )}。
+          </p>
+          {todayRevenue === 0 && (
+            <p className="text-[11px] text-slate-400 mt-1">今天营收为零不代表没生意，先在「物流」发货，回款日再查看现金。</p>
+          )}
+        </div>
       )}
 
-      <OpeningCard
-        certificates={certificates}
-        difficultyId={difficultyId}
-        activeChainId={activeChainId}
-        onOpenCompliance={() => setActivePanel('compliance')}
-        onApplyAll={applyAllOpeningCerts}
-      />
-
-      {steps.some((s) => !s.done) && (
-        <div className="glass-panel mb-4 border-purple-500/20">
-          <h4 className="text-sm font-bold text-purple-300 mb-3">👋 新手第一步</h4>
-          <div className="space-y-1.5">
-            {steps.map((s) => (
-              <OnboardStep
-                key={s.id}
-                done={s.done}
-                title={s.title}
-                hint={s.desc}
-                panel={s.panel}
-                onNavigate={(p) => setActivePanel(p)}
-              />
-            ))}
+      {/* 健康分预警（始终可见，不受折叠影响） */}
+      {player.healthScore < 3.0 && (
+        <div className={`glass-panel mb-4 border-2 ${player.healthScore < 2.0 ? 'border-red-500/50 bg-red-500/5' : 'border-amber-500/50 bg-amber-500/5'}`}>
+          <div className="flex items-start gap-3">
+            <span className="text-2xl">{player.healthScore < 2.0 ? '🚨' : '⚠️'}</span>
+            <div className="flex-1">
+              <h4 className={`text-sm font-bold ${player.healthScore < 2.0 ? 'text-red-300' : 'text-amber-300'}`}>
+                健康分警告：{player.healthScore.toFixed(1)} / 5.0
+              </h4>
+              <p className="text-xs text-slate-400 mt-1">
+                {player.healthScore < 2.0
+                  ? '健康分极低！达人合作成功率大幅下降，请尽快补救。'
+                  : '健康分偏低，继续下降将影响达人合作与店铺流量。'}
+              </p>
+              <div className="mt-2 space-y-1 text-xs">
+                <p className="text-slate-300">💡 补救措施：</p>
+                <ul className="text-slate-400 list-disc list-inside space-y-0.5">
+                  {pendingOrders > 0 && <li>立即去「物流」发出 {pendingOrders} 个待处理订单，避免逾期扣分</li>}
+                  <li>去「客服」回复差评，提升声誉间接恢复健康</li>
+                  <li>避免接受高风险事件选项（如山寨商品、违规经营）</li>
+                </ul>
+              </div>
+            </div>
           </div>
         </div>
       )}
 
-      <RegionCard region={region} />
-      <DictionaryCard />
+      {/* ── 展开/收起按钮 ── */}
+      <button
+        onClick={() => setExpanded(!expanded)}
+        className="w-full text-center text-xs text-slate-500 hover:text-slate-300 py-2 mb-4 transition-colors cursor-pointer"
+      >
+        {expanded ? '▲ 收起详情' : '▼ 展开详情'}
+      </button>
+
+      {/* ── 第二层：详情（折叠） ── */}
+      {expanded && (
+        <>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+            <KpiCard label="今日支出" value={formatGold(todayExpenses)} color="slate" hint={KPI_GLOSSARY['今日支出']} />
+            <KpiCard label="游戏天数" value={formatDay(player.day)} color="purple" hint={KPI_GLOSSARY['游戏天数']} />
+            <KpiCard label="运输中" value={String(shippedOrders)} color="cyan" hint={KPI_GLOSSARY['运输中']} />
+            <KpiCard label="今日新单" value={String(todayOrdersCount)} color="sky" hint={KPI_GLOSSARY['今日新单']} />
+          </div>
+
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+            <KpiCard
+              label="累计完成"
+              value={formatNumber(player.totalOrdersCompleted)}
+              color="emerald"
+              hint={KPI_GLOSSARY['累计完成']}
+            />
+          </div>
+
+          {goal && (
+            <GoalCard player={player} goal={goal} netWorth={netWorth} netWorthHistory={netWorthHistory} />
+          )}
+
+          <OpeningCard
+            certificates={certificates}
+            difficultyId={difficultyId}
+            activeChainId={activeChainId}
+            onOpenCompliance={() => setActivePanel('compliance')}
+            onApplyAll={applyAllOpeningCerts}
+          />
+
+          {steps.some((s) => !s.done) && (
+            <div className="glass-panel mb-4 border-purple-500/20">
+              <h4 className="text-sm font-bold text-purple-300 mb-3">👋 新手第一步</h4>
+              <div className="space-y-1.5">
+                {steps.map((s) => (
+                  <OnboardStep
+                    key={s.id}
+                    done={s.done}
+                    title={s.title}
+                    hint={s.desc}
+                    panel={s.panel}
+                    onNavigate={(p) => setActivePanel(p)}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+
+          <RegionCard region={region} onOpenBenchmark={() => setActivePanel('benchmarks')} />
+          <BenchmarkCard onOpen={() => setActivePanel('benchmarks')} />
+          <DictionaryCard />
+        </>
+      )}
     </Panel>
   );
 };

@@ -6,12 +6,15 @@ import { useGameStore } from '../../stores/gameStore';
 import { isShopOpen, getMissingCerts } from '../../game/systems/OpeningSystem';
 import { CERT_DEFINITION_MAP } from '../../game/data/certificates';
 import { getProduct } from '../../game/data/products';
+import { getSellingPriceRange, isValidSellingPrice } from '../../game/engine/formulas';
+import type { InventoryItem } from '../../game/types';
 
 interface Props { onClose: () => void }
 
 export const ListingPanel: React.FC<Props> = ({ onClose }) => {
   const inventory = useGameStore(s => s.inventory);
   const certificates = useGameStore(s => s.certificates);
+  const currentRegion = useGameStore(s => s.player.currentRegion);
   const checkAndListProduct = useGameStore(s => s.checkAndListProduct);
   const updateSellingPrice = useGameStore(s => s.updateSellingPrice);
   const [selectedItem, setSelectedItem] = useState<string | null>(null);
@@ -84,6 +87,10 @@ export const ListingPanel: React.FC<Props> = ({ onClose }) => {
               const product = getProduct(item.productId);
               const basePrice = product?.basePrice ?? 0;
               const currentPrice = item.sellingPrice ?? basePrice;
+              const priceRange = product ? getSellingPriceRange(product, currentRegion) : null;
+              const priceValid = product
+                ? isValidSellingPrice(product, currentRegion, newPrice)
+                : false;
               const priceDiff = ((currentPrice - basePrice) / basePrice * 100).toFixed(0);
               const isEditing = editingPriceItem === `${item.productId}-${item.warehouseType}`;
 
@@ -120,17 +127,22 @@ export const ListingPanel: React.FC<Props> = ({ onClose }) => {
                       <input
                         type="number"
                         step="0.01"
+                        min={priceRange?.min}
+                        max={priceRange?.max}
                         value={newPrice}
                         onChange={e => setNewPrice(parseFloat(e.target.value) || 0)}
+                        aria-label="调整售价"
+                        aria-invalid={!priceValid}
                         className="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1 text-sm text-white focus:outline-none focus:border-emerald-500"
                         autoFocus
                       />
                       <div className="flex gap-1">
                         <Button
                           size="sm"
+                          disabled={!priceValid}
                           onClick={() => {
-                            updateSellingPrice(item.productId, item.warehouseType, newPrice);
-                            setEditingPriceItem(null);
+                            const result = updateSellingPrice(item.productId, item.warehouseType, newPrice);
+                            if (result.success) setEditingPriceItem(null);
                           }}
                           className="flex-1"
                         >
@@ -145,7 +157,9 @@ export const ListingPanel: React.FC<Props> = ({ onClose }) => {
                         </Button>
                       </div>
                       <p className="text-[11px] text-slate-500">
-                        💡 价格高于基准价会降低成交率，低于基准价会提升成交率
+                        {priceRange
+                          ? `允许售价 $${priceRange.min.toFixed(2)}–$${priceRange.max.toFixed(2)}，调整前请核对单位经济卡。`
+                          : '商品数据缺失，无法调价。'}
                       </p>
                     </div>
                   )}
@@ -259,7 +273,7 @@ export const ListingPanel: React.FC<Props> = ({ onClose }) => {
 };
 
 // 促销管理子组件
-const PromotionSection: React.FC<{ listedItems: any[] }> = ({ listedItems }) => {
+const PromotionSection: React.FC<{ listedItems: InventoryItem[] }> = ({ listedItems }) => {
   const promotions = useGameStore(s => s.promotions);
   const startPromotion = useGameStore(s => s.startPromotion);
   const stopPromotion = useGameStore(s => s.stopPromotion);

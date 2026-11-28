@@ -1,10 +1,23 @@
-import React, { lazy, Suspense, useEffect, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useGameStore } from '../../stores/gameStore';
 import { useUIStore } from '../../stores/uiStore';
 import { useGameLoop } from '../../hooks/useGameLoop';
 
 // 3D 场景按需加载：把 three / @react-three 从首屏关键路径上挪走
 const GameScene = lazy(() => import('../scene/GameScene').then((m) => ({ default: m.GameScene })));
+
+// P0 教学层三个面板按需加载：它们含较多教学文案（尤其参数对照表约 8KB），
+// 但玩家不是每次进游戏都会打开，放在首屏包里只会把 index 撑大。
+const FlowMapPanel = lazy(() => import('../panels/FlowMapPanel').then((m) => ({ default: m.FlowMapPanel })));
+const UnitEconomicsPanel = lazy(() =>
+  import('../panels/UnitEconomicsPanel').then((m) => ({ default: m.UnitEconomicsPanel })),
+);
+const EndReportPanel = lazy(() =>
+  import('../panels/EndReportPanel').then((m) => ({ default: m.EndReportPanel })),
+);
+const BenchmarkPanel = lazy(() =>
+  import('../panels/BenchmarkPanel').then((m) => ({ default: m.BenchmarkPanel })),
+);
 import { TopBar } from '../hud/TopBar';
 import { BottomNav } from '../hud/BottomNav';
 import { NotificationToast } from '../hud/NotificationToast';
@@ -30,13 +43,17 @@ import { SaveLoadPanel } from '../panels/SaveLoadPanel';
 import { Modal } from '../ui/Modal';
 import { ClickableCard } from '../ui/ClickableCard';
 import { OnboardingModal } from './OnboardingModal';
+import { SandboxDisclaimer } from './SandboxDisclaimer';
 import { AnimatePresence } from 'framer-motion';
 import { EventDialog } from '../panels/EventDialog';
 import { FxLayer } from '../fx/FxLayer';
 import { storage } from '../../utils/storage';
 import type { GameSettings } from '../../utils/storage';
 import { audioManager } from '../../utils/audio';
-import { getMissingCerts } from '../../game/systems/OpeningSystem';
+import { deriveFlow } from '../../game/systems/FlowMap';
+import { canUpgrade, getUpgradeRequirement } from '../../game/systems/ShopSystem';
+import { analyzeStock } from '../../game/systems/StockAlert';
+import type { Notification } from '../../game/types';
 
 export const GameScreen: React.FC = () => {
   const activePanel = useGameStore(s => s.activePanel);
@@ -48,6 +65,10 @@ export const GameScreen: React.FC = () => {
   const toggleSettings = useUIStore(s => s.toggleSettings);
   const onboardingSeen = useUIStore(s => s.onboardingSeen);
   const setOnboardingSeen = useUIStore(s => s.setOnboardingSeen);
+  const sandboxDisclaimerSeen = useUIStore(s => s.sandboxDisclaimerSeen);
+  const setSandboxDisclaimerSeen = useUIStore(s => s.setSandboxDisclaimerSeen);
+  const flowIntroSeen = useUIStore(s => s.flowIntroSeen);
+  const setFlowIntroSeen = useUIStore(s => s.setFlowIntroSeen);
   const notifications = useGameStore(s => s.notifications);
   const markNotificationRead = useGameStore(s => s.markNotificationRead);
 
@@ -64,12 +85,37 @@ export const GameScreen: React.FC = () => {
   // 启动游戏循环
   useGameLoop();
 
+  // 首启体验（P0-1）：新手引导 → 沙盘声明 → 自动打开一次流程地图，之后只从看板/导航进。
+  // 顺序刻意放在两个弹窗之后，避免"三个浮层同时出现"打断新手。
+  useEffect(() => {
+    if (gamePhase !== 'playing') return;
+    if (!onboardingSeen || !sandboxDisclaimerSeen || flowIntroSeen) return;
+    setFlowIntroSeen();
+    setActivePanel('flow');
+  }, [gamePhase, onboardingSeen, sandboxDisclaimerSeen, flowIntroSeen, setFlowIntroSeen, setActivePanel]);
+
+  const handleClosePanel = useCallback(() => setActivePanel(null), [setActivePanel]);
+  const notificationGroups = [
+    {
+      title: '待处理',
+      items: notifications.filter((n) => !n.read && (n.type === 'danger' || n.type === 'warning')),
+    },
+    {
+      title: '经营流水',
+      items: notifications.filter((n) => !n.read && n.type !== 'danger' && n.type !== 'warning'),
+    },
+    { title: '已读', items: notifications.filter((n) => n.read) },
+  ].filter((group) => group.items.length > 0);
+
   const renderPanel = () => {
     if (!activePanel) return null;
-    const onClose = () => setActivePanel(null);
+    const onClose = handleClosePanel;
 
     switch (activePanel) {
       case 'dashboard': return <DashboardPanel onClose={onClose} />;
+      case 'flow': return <FlowMapPanel onClose={onClose} />;
+      case 'unitEconomics': return <UnitEconomicsPanel onClose={onClose} />;
+      case 'endReport': return <EndReportPanel onClose={onClose} />;
       case 'sourcing': return <SourcingPanel onClose={onClose} />;
       case 'talentHub': return <TalentHubPanel onClose={onClose} />;
       case 'listing': return <ListingPanel onClose={onClose} />;
@@ -88,14 +134,20 @@ export const GameScreen: React.FC = () => {
       case 'marketing': return <MarketingPanel onClose={onClose} />;
       case 'carrier': return <CarrierPanel onClose={onClose} />;
       case 'save': return <SaveLoadPanel onClose={onClose} />;
+      case 'benchmarks': return <BenchmarkPanel onClose={onClose} />;
       default: return null;
     }
   };
 
   return (
     <div className="h-screen w-screen overflow-hidden bg-slate-950">
-      {/* 3D场景层（懒加载，加载完成前是纯色背景） */}
-      <Suspense fallback={<div className="absolute inset-0 bg-slate-950" />}>
+      {/* 3D场景层（懒加载，加载完成前显示加载动画） */}
+      <Suspense fallback={
+        <div className="absolute inset-0 bg-slate-950 flex flex-col items-center justify-center gap-4">
+          <div className="w-12 h-12 border-4 border-purple-500/30 border-t-purple-500 rounded-full animate-spin" />
+          <p className="text-slate-500 text-sm animate-pulse">正在搭建办公室...</p>
+        </div>
+      }>
         <GameScene />
       </Suspense>
 
@@ -120,36 +172,20 @@ export const GameScreen: React.FC = () => {
       {/* 通知模态 */}
       <Modal isOpen={showNotifications} onClose={toggleNotifications} title="🔔 通知中心" maxWidth="max-w-md">
         <div className="space-y-2 max-h-96 overflow-y-auto">
-          {notifications.length === 0 ? (
-            <p className="text-slate-500 text-sm text-center py-8">暂无通知</p>
-          ) : (
-            notifications.map(n => (
-              <ClickableCard
-                key={n.id}
-                ariaLabel={`通知：${n.title}`}
-                onClick={() => markNotificationRead(n.id)}
-                className={`p-3 rounded-lg cursor-pointer transition-colors ${
-                  n.read ? 'bg-slate-800/50' : 'bg-slate-800 border border-slate-700'
-                }`}
-              >
-                <div className="flex items-start gap-2">
-                  <span className="text-sm">
-                    {n.type === 'danger' ? '🔴' : n.type === 'warning' ? '🟡' : n.type === 'success' ? '🟢' : '🔵'}
-                  </span>
-                  <div>
-                    <p className={`text-sm ${n.read ? 'text-slate-400' : 'text-slate-200 font-medium'}`}>
-                      {n.title}
-                    </p>
-                    <p className="text-xs text-slate-500 mt-0.5">{n.message}</p>
-                    <p className="text-[10px] text-slate-600 mt-1">
-                      {new Date(n.timestamp).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}
-                    </p>
-                  </div>
-                  {!n.read && <span className="w-2 h-2 bg-purple-500 rounded-full flex-shrink-0 mt-1.5" />}
-                </div>
-              </ClickableCard>
-            ))
-          )}
+        {notificationGroups.length === 0 ? (
+          <p className="text-slate-500 text-sm text-center py-8">暂无通知</p>
+        ) : (
+          <div className="space-y-4">
+            {notificationGroups.map((group) => (
+              <NotificationGroup
+                key={group.title}
+                title={group.title}
+                notifications={group.items}
+                onRead={markNotificationRead}
+              />
+            ))}
+          </div>
+        )}
         </div>
       </Modal>
 
@@ -188,6 +224,13 @@ export const GameScreen: React.FC = () => {
 
       {/* 首次进入新手引导浮层 */}
       <OnboardingModal isOpen={gamePhase === 'playing' && !onboardingSeen} onClose={setOnboardingSeen} />
+
+      {/* 首启一次性"沙盘不是报价单"声明（P0-4）：等新手引导关闭后再弹，避免两个弹窗打架 */}
+      <SandboxDisclaimer
+        isOpen={gamePhase === 'playing' && onboardingSeen && !sandboxDisclaimerSeen}
+        onClose={setSandboxDisclaimerSeen}
+        onClaimFlowIntro={setFlowIntroSeen}
+      />
     </div>
   );
 };
@@ -197,9 +240,119 @@ const NowDoBanner: React.FC = () => {
   const gamePhase = useGameStore(s => s.gamePhase);
   const orders = useGameStore(s => s.orders);
   const inventory = useGameStore(s => s.inventory);
+  const certificates = useGameStore(s => s.certificates);
+  const player = useGameStore(s => s.player);
+  const tax = useGameStore(s => s.tax);
+  const reviews = useGameStore(s => s.reviews);
+  const storyFlags = useGameStore(s => s.storyFlags);
+  const difficultyId = useGameStore(s => s.difficultyId);
+  const mainCategory = useGameStore(s => s.mainCategory);
   const upcoming = useGameStore(s => s.upcoming);
   const currentDay = useGameStore(s => s.player.day);
   const setActivePanel = useGameStore(s => s.setActivePanel);
+
+  // 下一步提示统一由流程地图派生（P0-1）：不再在 HUD 里维护第二套启发式规则，
+  // 玩家在 HUD 看到的"下一步"和打开流程地图看到的那一步永远是同一步。
+  const summary = useMemo(
+    () =>
+      deriveFlow({
+        player,
+        certificates,
+        inventory,
+        orders,
+        tax,
+        reviews,
+        difficultyId,
+        mainCategory,
+        storyFlags,
+      }),
+    [player, certificates, inventory, orders, tax, reviews, difficultyId, mainCategory, storyFlags],
+  );
+
+  // 紧急运营提示优先级高于流程地图步骤（P0: 玩家容易忽略待发货/补货）
+  // 分流口径与物流面板的"能否发货"完全一致（canShip），不再出现
+  // "提示去发货、点进去却全因缺货发不出去"的死路。
+  const stock = useMemo(
+    () => analyzeStock({ player, orders, inventory }),
+    [player, orders, inventory],
+  );
+
+  // 优先级1: 有待发货订单（区分为"能发"和"卡住"两种引导）
+  if (stock.pendingCount > 0) {
+    if (stock.shippableCount > 0) {
+      return (
+        <button
+          onClick={() => setActivePanel('logistics')}
+          className="fixed top-[44px] left-1/2 -translate-x-1/2 z-30 bg-rose-600/90 hover:bg-rose-600 text-white text-xs font-medium px-4 py-1.5 rounded-full shadow-lg cursor-pointer transition-colors flex items-center gap-2"
+        >
+          <span>📦 紧急</span>
+          <span className="opacity-90">
+            {stock.shippableCount} 个订单可发货
+            {stock.blockedCount > 0 && `（另 ${stock.blockedCount} 单缺货待补）`}
+          </span>
+          <span className="font-bold">→</span>
+        </button>
+      );
+    }
+    // 一单都发不出去：缺货或已超期，去发货没有意义，引导去补货
+    return (
+      <button
+        onClick={() => setActivePanel(stock.outOfStock || stock.lowStock ? 'sourcing' : 'logistics')}
+        className="fixed top-[44px] left-1/2 -translate-x-1/2 z-30 bg-red-700/90 hover:bg-red-700 text-white text-xs font-medium px-4 py-1.5 rounded-full shadow-lg cursor-pointer transition-colors flex items-center gap-2"
+      >
+        <span>🚨 发不出货</span>
+        <span className="opacity-90">
+          {stock.blockedCount} 个订单因缺货或超期卡住，{stock.outOfStock || stock.lowStock ? '先去补货' : '去物流查看详情'}
+        </span>
+        <span className="font-bold">→</span>
+      </button>
+    );
+  }
+
+  // 优先级2: 库存撑不过补货周期（阈值=在售商品最长到货天数，而非写死 3 天）
+  if (stock.lowStock) {
+    return (
+      <button
+        onClick={() => setActivePanel('sourcing')}
+        className="fixed top-[44px] left-1/2 -translate-x-1/2 z-30 bg-amber-600/90 hover:bg-amber-600 text-white text-xs font-medium px-4 py-1.5 rounded-full shadow-lg cursor-pointer transition-colors flex items-center gap-2"
+      >
+        <span>⚠️ 库存预警</span>
+        <span className="opacity-90">
+          仅够 {stock.daysOfStock} 天，补货要 {stock.leadTimeDays} 天到货 — 现在下单才接得上
+        </span>
+        <span className="font-bold">→</span>
+      </button>
+    );
+  }
+
+  // 优先级3: 无库存（已断货）
+  if (stock.outOfStock) {
+    return (
+      <button
+        onClick={() => setActivePanel('sourcing')}
+        className="fixed top-[44px] left-1/2 -translate-x-1/2 z-30 bg-red-600/90 hover:bg-red-600 text-white text-xs font-medium px-4 py-1.5 rounded-full shadow-lg cursor-pointer transition-colors flex items-center gap-2"
+      >
+        <span>🚨 断货</span>
+        <span className="opacity-90">库存为零，无法接单！立即补货</span>
+        <span className="font-bold">→</span>
+      </button>
+    );
+  }
+
+  // 优先级4: 可以升级店铺（玩家经常不知道要手动升级）
+  const upgradeReq = getUpgradeRequirement(player.shopLevel);
+  if (canUpgrade(player, upgradeReq)) {
+    return (
+      <button
+        onClick={() => setActivePanel('shop')}
+        className="fixed top-[44px] left-1/2 -translate-x-1/2 z-30 bg-emerald-600/90 hover:bg-emerald-600 text-white text-xs font-medium px-4 py-1.5 rounded-full shadow-lg cursor-pointer transition-colors flex items-center gap-2"
+      >
+        <span>🎉 可升级</span>
+        <span className="opacity-90">条件已满足，升级到 Lv.{player.shopLevel + 1}！</span>
+        <span className="font-bold">→</span>
+      </button>
+    );
+  }
 
   if (gamePhase !== 'playing' || activePanel) return null;
 
@@ -215,34 +368,82 @@ const NowDoBanner: React.FC = () => {
     );
   }
 
-  const missingCerts = getMissingCerts(useGameStore.getState());
-  const unlistedCount = inventory.filter(i => i.quantity > 0 && !(i.isListed ?? false)).length;
-  const pendingCount = orders.filter(o => o.status === 'pending').length;
-  const hasOrder = orders.some(o => o.status !== 'pending');
+  const next = summary.next;
 
-  let hint: { text: string; panel: string } | null = null;
-  if (missingCerts.length > 0) {
-    hint = { text: '🔒 先去「办证」筹备开业，办齐才能上架接单', panel: 'compliance' };
-  } else if (unlistedCount > 0) {
-    hint = { text: '📝 去「上架」开张未上架的商品', panel: 'listing' };
-  } else if (pendingCount > 0) {
-    hint = { text: '📦 去「物流」发出待处理订单', panel: 'logistics' };
-  } else if (!hasOrder) {
-    hint = { text: '⏳ 等待自然流量，或去「达人」引流', panel: 'talentHub' };
+  if (!next) {
+    return (
+      <button
+        onClick={() => setActivePanel('endReport')}
+        className="fixed top-[44px] left-1/2 -translate-x-1/2 z-30 bg-emerald-600/90 hover:bg-emerald-600 text-white text-xs font-medium px-4 py-1.5 rounded-full shadow-lg cursor-pointer transition-colors flex items-center gap-2"
+      >
+        <span>✅ 14 步已走完</span>
+        <span className="opacity-90">去看归因报告，复盘这一局</span>
+        <span className="font-bold">→</span>
+      </button>
+    );
   }
-  if (!hint) return null;
 
   return (
     <button
-      onClick={() => setActivePanel(hint!.panel)}
-      className="fixed top-[44px] left-1/2 -translate-x-1/2 z-30 bg-rose-600/90 hover:bg-rose-600 text-white text-xs font-medium px-4 py-1.5 rounded-full shadow-lg cursor-pointer transition-colors flex items-center gap-2"
+      onClick={() => setActivePanel(next.step.panel ?? 'flow')}
+      className="fixed top-[44px] left-1/2 -translate-x-1/2 z-30 bg-rose-600/90 hover:bg-rose-600 text-white text-xs font-medium px-4 py-1.5 rounded-full shadow-lg cursor-pointer transition-colors flex items-center gap-2 max-w-[92vw]"
+      title={next.step.why}
     >
-      <span>👉 现在去做</span>
-      <span className="opacity-90">{hint.text.replace(/^[^ ]+ /, '')}</span>
-      <span className="font-bold">→</span>
+      <span>👉 第 {next.step.index} 步</span>
+      <span className="opacity-90 truncate">{next.step.title}</span>
+      <span className="font-mono opacity-70 shrink-0">{summary.done}/{summary.total}</span>
+      <span className="font-bold shrink-0">→</span>
     </button>
   );
 };
+
+const NotificationGroup: React.FC<{
+  title: string;
+  notifications: Notification[];
+  onRead: (id: string) => void;
+}> = ({ title, notifications, onRead }) => (
+  <section>
+    <div className="flex items-center justify-between px-1 mb-1.5">
+      <h3 className="text-[11px] font-semibold text-slate-500">{title}</h3>
+      <span className="text-[10px] text-slate-600">{notifications.length}</span>
+    </div>
+    <div className="space-y-2">
+      {notifications.map((n) => (
+        <ClickableCard
+          key={n.id}
+          ariaLabel={`通知：${n.title}`}
+          onClick={() => onRead(n.id)}
+          className={`p-3 rounded-lg cursor-pointer transition-colors ${
+            n.read ? 'bg-slate-800/50' : 'bg-slate-800 border border-slate-700'
+          }`}
+        >
+          <div className="flex items-start gap-2">
+            <span className="text-sm">
+              {n.type === 'danger' ? '🔴' : n.type === 'warning' ? '🟡' : n.type === 'success' ? '🟢' : '🔵'}
+            </span>
+            <div className="min-w-0">
+              <p className={`text-sm ${n.read ? 'text-slate-400' : 'text-slate-200 font-medium'}`}>
+                {n.title}
+              </p>
+              <p className="text-xs text-slate-500 mt-0.5">{n.message}</p>
+              <p className="text-[10px] text-slate-600 mt-1">
+                {n.day !== undefined
+                  ? `Day ${n.day}`
+                  : new Date(n.timestamp).toLocaleString('zh-CN', {
+                      month: '2-digit',
+                      day: '2-digit',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+              </p>
+            </div>
+            {!n.read && <span className="w-2 h-2 bg-purple-500 rounded-full flex-shrink-0 mt-1.5" />}
+          </div>
+        </ClickableCard>
+      ))}
+    </div>
+  </section>
+);
 
 const ToggleRow: React.FC<{ label: string; desc: string; value: boolean; onChange: (v: boolean) => void }> = ({
   label,
