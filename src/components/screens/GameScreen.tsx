@@ -245,6 +245,7 @@ const NowDoBanner: React.FC = () => {
   const tax = useGameStore(s => s.tax);
   const reviews = useGameStore(s => s.reviews);
   const storyFlags = useGameStore(s => s.storyFlags);
+  const workflowFlags = useGameStore(s => s.workflowFlags);
   const difficultyId = useGameStore(s => s.difficultyId);
   const mainCategory = useGameStore(s => s.mainCategory);
   const upcoming = useGameStore(s => s.upcoming);
@@ -264,9 +265,10 @@ const NowDoBanner: React.FC = () => {
         reviews,
         difficultyId,
         mainCategory,
+        workflowFlags,
         storyFlags,
       }),
-    [player, certificates, inventory, orders, tax, reviews, difficultyId, mainCategory, storyFlags],
+    [player, certificates, inventory, orders, tax, reviews, difficultyId, mainCategory, workflowFlags, storyFlags],
   );
 
   // 紧急运营提示优先级高于流程地图步骤（P0: 玩家容易忽略待发货/补货）

@@ -3,7 +3,8 @@ import { Panel } from '../ui/Panel';
 import { useGameStore } from '../../stores/gameStore';
 import { formatGold, formatNumber } from '../../utils/format';
 import { useCashToday } from '../../hooks/useCashToday';
-import { calculateDailyOperatingCost } from '../../game/engine/formulas';
+import { BANKRUPTCY_THRESHOLD, calculateDailyFixedCost } from '../../game/engine/formulas';
+import { getActiveRuleMults } from '../../game/engine/StoryDirector';
 import { summarizeReceivables } from '../../game/systems/Receivables';
 
 interface Props { onClose: () => void }
@@ -11,7 +12,14 @@ interface Props { onClose: () => void }
 export const FinancePanel: React.FC<Props> = ({ onClose }) => {
   const player = useGameStore(s => s.player);
   const orders = useGameStore(s => s.orders);
+  const employees = useGameStore(s => s.employees);
+  const inventory = useGameStore(s => s.inventory);
+  useGameStore(s => s.activeRules);
   const summary = useCashToday();
+  const dailyFixedCost = calculateDailyFixedCost(
+    { player, employees, inventory },
+    getActiveRuleMults(useGameStore.getState()).costMult.operating,
+  );
   const todayRevenue = summary.orderPayments + summary.otherRevenue;
   const todayExpenses = summary.totalExpenses;
 
@@ -91,8 +99,8 @@ export const FinancePanel: React.FC<Props> = ({ onClose }) => {
               <p className="mt-1 text-right text-xs text-slate-500">{paymentEta}</p>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-500">每日运营成本</span>
-              <span className="text-slate-400">{formatGold(calculateDailyOperatingCost(player.shopLevel))}</span>
+              <span className="text-slate-500">每日固定成本</span>
+              <span className="text-slate-400">{formatGold(dailyFixedCost)}</span>
             </div>
           </div>
         </div>
@@ -103,7 +111,7 @@ export const FinancePanel: React.FC<Props> = ({ onClose }) => {
         <div className="bg-red-500/10 border border-red-600 rounded-lg p-3 text-sm">
           <p className="text-red-400 font-bold">⚠️ 现金流警告</p>
           <p className="text-red-300/70 text-xs mt-1">
-            当前现金低于 $500。如果资金归零，你将面临破产风险。请尽快发货回款或考虑借款！
+            当前现金低于 $500，已进入周转警戒区；现金跌破 ${formatGold(BANKRUPTCY_THRESHOLD)} 才会破产。请尽快发货回款或考虑借款！
           </p>
         </div>
       )}

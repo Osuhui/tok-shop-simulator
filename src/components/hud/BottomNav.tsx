@@ -50,7 +50,7 @@ const navItems: NavItem[] = [
   { id: 'customerInteraction', icon: '💬', label: '客服', panel: 'customerInteraction', fromFlow: true, hint: '流程「售后与评价」一步解锁' },
   { id: 'finance', icon: '💰', label: '财务', panel: 'finance', fromFlow: true, hint: '流程「资金回笼与结汇」一步解锁' },
   // 有硬等级门槛的功能：等级不够就不亮，亮了就一定用得了
-  { id: 'marketing', icon: '📣', label: '营销', panel: 'marketing', level: FEATURE_LEVEL.promotion, hint: `需 Lv.${FEATURE_LEVEL.promotion}` },
+  { id: 'marketing', icon: '📣', label: '营销', panel: 'marketing', level: FEATURE_LEVEL.campaign, hint: `需 Lv.${FEATURE_LEVEL.campaign}` },
   { id: 'marketResearch', icon: '🔬', label: '研究', panel: 'marketResearch', level: FEATURE_LEVEL.research, hint: `需 Lv.${FEATURE_LEVEL.research}` },
   { id: 'employees', icon: '🧑‍💼', label: '员工', panel: 'employees', level: FEATURE_LEVEL.hire, hint: `需 Lv.${FEATURE_LEVEL.hire}` },
   // 扩张期功能：开业前没有意义
@@ -111,6 +111,7 @@ export const BottomNav: React.FC = () => {
   const tax = useGameStore(s => s.tax);
   const reviews = useGameStore(s => s.reviews);
   const mainCategory = useGameStore(s => s.mainCategory);
+  const workflowFlags = useGameStore(s => s.workflowFlags);
   const storyFlags = useGameStore(s => s.storyFlags);
   const addToast = useUIStore(s => s.addToast);
 
@@ -122,9 +123,9 @@ export const BottomNav: React.FC = () => {
   const flowPanels = useMemo(
     () =>
       computeFlowPanels(
-        deriveFlow({ player, certificates, inventory, orders, tax, reviews, difficultyId, mainCategory, storyFlags }),
+        deriveFlow({ player, certificates, inventory, orders, tax, reviews, difficultyId, mainCategory, workflowFlags, storyFlags }),
       ),
-    [player, certificates, inventory, orders, tax, reviews, difficultyId, mainCategory, storyFlags],
+    [player, certificates, inventory, orders, tax, reviews, difficultyId, mainCategory, workflowFlags, storyFlags],
   );
 
   const availableIds = useMemo(() => {

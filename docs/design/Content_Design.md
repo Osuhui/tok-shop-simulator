@@ -1,5 +1,7 @@
 # 《TokShop Simulator》全流程内容设计
 
+> **状态**：有效（设计参考）｜**最后核对**：2026-11-29｜**实现关系**：具体数值与判定以当前源码和自动生成的平衡表为准；默认模式不强制现实成本补全。
+
 > 配套 `plans/Execution_Plan.md`(Sprint 3 内容阶段)。
 > **目标**:覆盖跨境小店**全流程**,每个业务节点以"故事化"方式巧妙插入。
 > 所有系统通过 Sprint 0 的 `DayProcessor` / `EffectBus` / `StoryEngine` 接入(新增系统 = 注册一个 processor + 加一份 data,核心零改动)。

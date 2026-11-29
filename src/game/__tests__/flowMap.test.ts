@@ -85,22 +85,25 @@ describe('FlowMap 流程地图', () => {
     const stocked = {
       ...base,
       inventory: [{ productId: 'prod_stanup_cup', quantity: 10, inboundQuantity: 0, warehouseType: 'self' as const }],
+      workflowFlags: { ...base.workflowFlags, sourcing_done: true },
     };
     const flow = deriveFlow(stocked);
     expect(flow.steps.find((s) => s.step.id === 'sourcing')?.done).toBe(true);
     expect(flow.next?.step.id).toBe('pricing');
   });
 
-  it('定价后才算"成本核算与定价"完成，售价必须大于 0', () => {
+  it('玩家确认定价后才算成本核算完成，库存与自动上架状态不能代做', () => {
     const base = withCerts(createTestState(), ['BUSINESS_LICENSE']);
     const unpriced = deriveFlow(base);
     expect(unpriced.steps.find((s) => s.step.id === 'pricing')?.done).toBe(false);
 
-    // 售价 0 不算定价（防止"填个 0"骗过判定）
-    const zero = { ...base, inventory: [{ ...base.inventory[0], isListed: true, sellingPrice: 0 }] };
-    expect(deriveFlow(zero).steps.find((s) => s.step.id === 'pricing')?.done).toBe(false);
+    const autoListed = {
+      ...base,
+      inventory: [{ ...base.inventory[0], isListed: true, sellingPrice: 12 }],
+    };
+    expect(deriveFlow(autoListed).steps.find((s) => s.step.id === 'pricing')?.done).toBe(false);
 
-    const priced = { ...base, inventory: [{ ...base.inventory[0], isListed: true, sellingPrice: 12 }] };
+    const priced = { ...base, workflowFlags: { ...base.workflowFlags, pricing_reviewed: true } };
     expect(deriveFlow(priced).steps.find((s) => s.step.id === 'pricing')?.done).toBe(true);
   });
 
@@ -121,7 +124,7 @@ describe('FlowMap 流程地图', () => {
     const taxStep = flow.steps.find((s) => s.step.id === 'tax');
     expect(taxStep?.applicable).toBe(false);
     expect(taxStep?.done).toBe(true);
-    expect(flow.total).toBe(13);
+    expect(flow.total).toBe(FLOW_STEPS.length - flow.steps.filter((s) => !s.applicable).length);
   });
 
   it('UK 站点需要申报：没报过税则该步未完成', () => {
@@ -139,7 +142,7 @@ describe('FlowMap 流程地图', () => {
     const base = createTestState();
     expect(deriveFlow(base).steps.find((s) => s.step.id === 'review')?.done).toBe(false);
 
-    const viewed = { ...base, storyFlags: { end_report_viewed: true } };
+    const viewed = { ...base, workflowFlags: { ...base.workflowFlags, report_reviewed: true } };
     expect(deriveFlow(viewed).steps.find((s) => s.step.id === 'review')?.done).toBe(true);
   });
 
@@ -159,6 +162,28 @@ describe('FlowMap 流程地图', () => {
     const sea = createTestState();
     expect(getRequiredProductCerts(sea)).toHaveLength(0);
     expect(deriveFlow(sea).steps.find((s) => s.step.id === 'product_compliance')?.done).toBe(true);
+  });
+
+  it('系统自动上架不会替玩家完成选品、定价和上架动作', () => {
+    const base = withCerts(createTestState(), ['SELLER_VERIFY', 'BUSINESS_LICENSE', 'RECEIVING_ACCOUNT']);
+    const automated = {
+      ...base,
+      inventory: [{ productId: 'prod_stanup_cup', quantity: 10, inboundQuantity: 0, warehouseType: 'self' as const, isListed: true, sellingPrice: 30 }],
+    };
+    const flow = deriveFlow(automated);
+    expect(flow.steps.find((s) => s.step.id === 'sourcing')?.done).toBe(false);
+    expect(flow.steps.find((s) => s.step.id === 'pricing')?.done).toBe(false);
+    expect(flow.steps.find((s) => s.step.id === 'listing')?.done).toBe(false);
+  });
+
+  it('空产品认证要求标为不适用，没有评价的售后步也不阻塞总流程', () => {
+    const base = createTestState();
+    const flow = deriveFlow(base);
+    const compliance = flow.steps.find((s) => s.step.id === 'product_compliance');
+    const afterSales = flow.steps.find((s) => s.step.id === 'after_sales');
+    expect(compliance?.applicable).toBe(false);
+    expect(afterSales?.applicable).toBe(false);
+    expect(flow.total).toBeLessThan(FLOW_STEPS.length);
   });
 
   it('getNextFlowStep 与 deriveFlow().next 一致（HUD 与面板不会不同步）', () => {

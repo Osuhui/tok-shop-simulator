@@ -33,6 +33,7 @@ export const DashboardPanel: React.FC<Props> = ({ onClose }) => {
   const tax = useGameStore((s) => s.tax);
   const reviews = useGameStore((s) => s.reviews);
   const mainCategory = useGameStore((s) => s.mainCategory);
+  const workflowFlags = useGameStore((s) => s.workflowFlags);
   const storyFlags = useGameStore((s) => s.storyFlags);
   const applyAllOpeningCerts = useGameStore((s) => s.applyAllOpeningCerts);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
@@ -49,9 +50,10 @@ export const DashboardPanel: React.FC<Props> = ({ onClose }) => {
         reviews,
         difficultyId,
         mainCategory,
+        workflowFlags,
         storyFlags,
       }),
-    [player, certificates, inventory, orders, tax, reviews, difficultyId, mainCategory, storyFlags],
+    [player, certificates, inventory, orders, tax, reviews, difficultyId, mainCategory, workflowFlags, storyFlags],
   );
 
   const todayRevenue = summary.orderPayments + summary.otherRevenue;

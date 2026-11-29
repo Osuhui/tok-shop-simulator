@@ -3,6 +3,10 @@
 // ============================================================
 import type { Product, Influencer, RegionConfig, RegionId, GameState } from '../types';
 import { getRegionConfig } from '../data/regions';
+import { round2 } from './cash';
+
+/** 真正的破产阈值：允许短期负现金周转，跌破这条线才结束。 */
+export const BANKRUPTCY_THRESHOLD = -500;
 
 // ============================================================
 // 回款日期
@@ -113,6 +117,27 @@ export function calculateSellPrice(
   return Math.round(price * 100) / 100;
 }
 
+/** 市场参考价：健康店铺的默认定价，作为价格弹性的中性点。 */
+export function marketReferencePrice(product: Product, regionId: RegionId): number {
+  return calculateSellPrice(product, regionId, 5);
+}
+
+/** 自然需求对价格的温和反应；默认价 = 1，极端价格仍有上下限。 */
+export function calculatePriceDemandMultiplier(
+  product: Product,
+  regionId: RegionId,
+  sellingPrice: number,
+): number {
+  const reference = marketReferencePrice(product, regionId);
+  if (!Number.isFinite(sellingPrice) || sellingPrice <= 0 || reference <= 0) return 0;
+  return round2(Math.max(0.25, Math.min(1.6, Math.pow(sellingPrice / reference, -1.2))));
+}
+
+/** 客服调整后的实际退款率，与每日结算共用。 */
+export function calculateRefundRate(region: RegionConfig, customerServiceCount: number): number {
+  return region.returnRate * Math.max(0.8, Math.min(1, 1 - 0.03 * Math.max(0, customerServiceCount)));
+}
+
 export function getSellingPriceRange(
   product: Product,
   regionId: RegionId,
@@ -172,6 +197,19 @@ export function calculatePlatformFee(orderAmount: number, regionId: RegionId): n
 
 export function calculateDailyOperatingCost(shopLevel: number): number {
   return Math.round(10 + shopLevel * 15);
+}
+
+/** 日固定成本：运营（含剧情倍率）+ 月薪日均 + 海外仓当日仓储。 */
+export function calculateDailyFixedCost(
+  state: Pick<GameState, 'player' | 'employees' | 'inventory'>,
+  operatingMultiplier = 1,
+): number {
+  const operating = Math.round(calculateDailyOperatingCost(state.player.shopLevel) * operatingMultiplier);
+  const salary = state.employees.reduce((sum, employee) => sum + employee.salary, 0) / 30;
+  const storage = state.inventory
+    .filter((item) => item.warehouseType === 'overseas' && item.quantity > 0)
+    .reduce((sum, item) => sum + item.quantity * (item.storageFeePerDay || 0.05), 0);
+  return round2(operating + salary + storage);
 }
 
 // ============================================================

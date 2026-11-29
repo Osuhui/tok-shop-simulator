@@ -90,6 +90,10 @@ describe('A. 按钮亮了就必须能用（导航门槛 = 功能门槛）', () =
     const lv3 = makeState({ player: player({ shopLevel: FEATURE_LEVEL.research }) });
     expect(available(lv3, 'marketing')).toBe(true);
     expect(available(lv3, 'marketResearch')).toBe(true);
+    expect(navItemForPanel('marketing')?.level).toBe(FEATURE_LEVEL.campaign);
+
+    const lv2 = makeState({ player: player({ shopLevel: FEATURE_LEVEL.promotion }) });
+    expect(available(lv2, 'marketing')).toBe(false);
   });
 
   it('开业前不铺出只有开业后才有意义的面板', () => {
@@ -109,10 +113,15 @@ describe('B. 流程指向的面板永远不锁', () => {
       makeState(),
       makeState({ certificates: [cert('BUSINESS_LICENSE')] }),
       makeState({ certificates: ALL_CERTS }),
-      makeState({ certificates: ALL_CERTS, inventory: [{ productId: 'prod_stanup_cup', quantity: 20, inboundQuantity: 0, warehouseType: 'self', isListed: false } as never] }),
+      makeState({
+        certificates: ALL_CERTS,
+        inventory: [{ productId: 'prod_stanup_cup', quantity: 20, inboundQuantity: 0, warehouseType: 'self', isListed: false } as never],
+        workflowFlags: { platform_selected: true, sourcing_done: true },
+      }),
       makeState({
         certificates: ALL_CERTS,
         inventory: [{ productId: 'prod_stanup_cup', quantity: 20, inboundQuantity: 0, warehouseType: 'self', isListed: true, sellingPrice: 30 } as never],
+        workflowFlags: { platform_selected: true, sourcing_done: true, pricing_reviewed: true, listing_created: true },
         player: player({ currentRegion: 'UK', totalOrdersCompleted: 5, gold: 5000 }),
       }),
     ];
@@ -144,6 +153,7 @@ describe('B. 流程指向的面板永远不锁', () => {
     const state = makeState({
       certificates: ALL_CERTS,
       inventory: [{ productId: 'prod_stanup_cup', quantity: 20, inboundQuantity: 0, warehouseType: 'self', isListed: false, sellingPrice: 30 } as never],
+      workflowFlags: { platform_selected: true, sourcing_done: true },
     });
     expect(deriveFlow(state).next?.step.id).toBe('pricing');
     expect(available(state, 'listing')).toBe(true);

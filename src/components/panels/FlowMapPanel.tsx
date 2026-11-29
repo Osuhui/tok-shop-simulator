@@ -25,6 +25,7 @@ export const FlowMapPanel: React.FC<Props> = ({ onClose }) => {
   const reviews = useGameStore((s) => s.reviews);
   const difficultyId = useGameStore((s) => s.difficultyId);
   const mainCategory = useGameStore((s) => s.mainCategory);
+  const workflowFlags = useGameStore((s) => s.workflowFlags);
   const storyFlags = useGameStore((s) => s.storyFlags);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
 
@@ -39,9 +40,10 @@ export const FlowMapPanel: React.FC<Props> = ({ onClose }) => {
         reviews,
         difficultyId,
         mainCategory,
+        workflowFlags,
         storyFlags,
       }),
-    [player, certificates, inventory, orders, tax, reviews, difficultyId, mainCategory, storyFlags],
+    [player, certificates, inventory, orders, tax, reviews, difficultyId, mainCategory, workflowFlags, storyFlags],
   );
 
   // 默认展开"下一步该做的"那一步：打开面板就能看到现在该干什么
@@ -94,7 +96,7 @@ export const FlowMapPanel: React.FC<Props> = ({ onClose }) => {
         </div>
       ) : (
         <div className="mb-4 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3">
-          <p className="text-sm font-semibold text-emerald-300">✅ 14 步全部走完，你已经完整走了一遍开店流程</p>
+          <p className="text-sm font-semibold text-emerald-300">✅ {summary.total} 步全部走完，你已经完整走了一遍开店流程</p>
           <p className="text-xs text-slate-400 mt-1">
             下一步是复盘：打开「失败归因报告」，看看这一局是靠什么赚到钱的。
           </p>

@@ -80,6 +80,16 @@ describe('analyzeStock · 预警阈值跟随补货周期', () => {
     expect(stock.lowStock).toBe(true);
   });
 
+  it('覆盖天数扣除待发货订单占用，不把已承诺的库存当成可售', () => {
+    const orders = [
+      ...Array.from({ length: 70 }, () => order({ status: 'shipped', createdAt: 5 })),
+      order({ status: 'pending', quantity: 20, createdAt: 10 }),
+    ];
+    const stock = analyzeStock(state({ region: 'US', stock: 40, orders, day: 10 }));
+    expect(stock.daysOfStock).toBe(2);
+    expect(stock.lowStock).toBe(true);
+  });
+
   it('SEA 同样撑 4 天：补货 3 天能接上，不预警', () => {
     const orders = Array.from({ length: 70 }, () => order({ region: 'SEA', status: 'shipped', createdAt: 5 }));
     const stock = analyzeStock(state({ region: 'SEA', stock: 40, orders, day: 10 }));

@@ -12,7 +12,7 @@ interface Props {
  * 失败归因报告（P0-3）
  * - 随时可开：即使还在经营中，也能看到"如果现在结束，问题会是什么"
  * - 数据驱动：所有内容由 buildEndReport 从 state 现算，读不到数据就说读不到
- * - 打开即计为流程第 14 步完成（markEndReportViewed → storyFlags.end_report_viewed）
+ * - 停留至少 15 秒或确认建议后，才计为流程第 14 步完成
  */
 export const EndReportPanel: React.FC<Props> = ({ onClose }) => {
   // 订阅游戏天数：面板开着时每过一天就重新取一次数（而不是打开时的死快照）。
@@ -22,16 +22,16 @@ export const EndReportPanel: React.FC<Props> = ({ onClose }) => {
 
   // 停留时长验收（≥15s 或点击"下次建议"）：离开时打点
   const clickedNextRef = useRef(false);
-  const markEndReportViewed = useGameStore((s) => s.markEndReportViewed);
+  const markEndReportReviewed = useGameStore((s) => s.markEndReportReviewed);
 
   useEffect(() => {
-    markEndReportViewed();
     const openedAt = Date.now();
     const day = useGameStore.getState().player.day;
     return () => {
       // 卸载时读 ref 是刻意的：这里只需要"离开这一刻"的最终值
       // eslint-disable-next-line react-hooks/exhaustive-deps
       const clicked = clickedNextRef.current;
+      if (clicked || Date.now() - openedAt >= 15_000) markEndReportReviewed();
       track('end_report_view', day, {
         reason: report.reason,
         durationMs: Date.now() - openedAt,
@@ -105,6 +105,7 @@ export const EndReportPanel: React.FC<Props> = ({ onClose }) => {
       <button
         onClick={() => {
           clickedNextRef.current = true;
+          markEndReportReviewed();
           onClose();
         }}
         className="w-full mt-4 bg-slate-700 hover:bg-slate-600 text-white text-sm py-2 rounded-lg cursor-pointer transition-colors"

@@ -44,6 +44,7 @@ export function createTestState(overrides: Partial<GameState> = {}): GameState {
     endReason: undefined,
     netWorthHistory: [],
     onboardingRewardClaimed: false,
+    workflowFlags: { platform_selected: true },
     // 故事线字段（附录 C.2.1）——新增状态字段时必须在此补齐，否则测试与真实存档会分叉
     storyFlags: {},
     storyLog: [],

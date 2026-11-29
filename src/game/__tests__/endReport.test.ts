@@ -9,8 +9,10 @@ import { describe, it, expect } from 'vitest';
 import { buildEndReport, deriveEndMetrics } from '../systems/EndReport';
 import { createTestState } from '../testFixtures';
 import { getProduct } from '../data/products';
-import { calculateBreakEvenPrice } from '../systems/UnitEconomics';
+import { calculateBreakEvenPrice, computeUnitEconomics } from '../systems/UnitEconomics';
 import { getRegionConfig } from '../data/regions';
+import { addCash } from '../engine/cash';
+import { BANKRUPTCY_THRESHOLD } from '../engine/formulas';
 import type { GameState, Order, Review } from '../types';
 
 const uk = getRegionConfig('UK');
@@ -152,9 +154,11 @@ describe('EndReport 失败归因', () => {
     expect(report.attributions.some((a) => a.id === 'tax_risk')).toBe(true);
   });
 
-  it('在售 SKU 售价低于真实保本价 → 定价归因，并给出差价', () => {
+  it('在售 SKU 低于结算保本价 → 按真实单件亏损归因', () => {
     const product = getProduct('prod_stanup_cup')!;
-    const realBreakEven = calculateBreakEvenPrice({ product, region: uk, includeEstimated: true });
+    const breakEven = calculateBreakEvenPrice({ product, region: uk });
+    const sellingPrice = breakEven * 0.7;
+    const economics = computeUnitEconomics({ product, region: uk, sellingPrice });
     const s = state({
       inventory: [
         {
@@ -163,7 +167,7 @@ describe('EndReport 失败归因', () => {
           inboundQuantity: 0,
           warehouseType: 'self',
           isListed: true,
-          sellingPrice: realBreakEven - 3,
+          sellingPrice,
         },
       ],
     });
@@ -171,15 +175,62 @@ describe('EndReport 失败归因', () => {
     const report = buildEndReport(s, 'deadline');
     const attr = report.attributions.find((a) => a.id === 'below_breakeven');
     expect(attr).toBeDefined();
-    expect(attr!.direct).toContain('真实保本价');
+    expect(attr!.direct).toContain('结算保本价');
+    expect(attr!.direct).toContain(`每卖一件约亏 $${Math.abs(economics.settledGrossProfit).toFixed(2)}`);
+    expect(report.attributions.some((a) => a.id === 'below_real_margin')).toBe(false);
     expect(report.summary.length).toBeGreaterThan(0);
 
-    // 把价格提上去，归因应消失
     const fixed: GameState = {
       ...s,
-      inventory: [{ ...s.inventory[0], sellingPrice: realBreakEven + 5 }],
+      inventory: [{ ...s.inventory[0], sellingPrice: economics.realBreakEvenPrice + 5 }],
     };
     expect(buildEndReport(fixed, 'deadline').attributions.some((a) => a.id === 'below_breakeven')).toBe(false);
+  });
+
+  it('仅低于现实保本价但结算盈利 → 只警告利润缓冲，不声称每件必亏', () => {
+    const product = getProduct('prod_stanup_cup')!;
+    const settled = calculateBreakEvenPrice({ product, region: uk });
+    const real = calculateBreakEvenPrice({ product, region: uk, includeEstimated: true });
+    const sellingPrice = (settled + real) / 2;
+    const s = state({
+      inventory: [{
+        productId: 'prod_stanup_cup', quantity: 5, inboundQuantity: 0,
+        warehouseType: 'self', isListed: true, sellingPrice,
+      }],
+    });
+
+    const report = buildEndReport(s, 'deadline');
+    expect(report.attributions.some((a) => a.id === 'below_breakeven')).toBe(false);
+    const attr = report.attributions.find((a) => a.id === 'below_real_margin');
+    expect(attr?.severity).toBe('warning');
+    expect(attr!.symptom).toContain('游戏结算尚未亏损');
+    expect(attr!.direct).not.toContain('每卖一件');
+  });
+
+  it('预览现金 -120 不触发破产，只有达到 -500 才按资金链断裂归因', () => {
+    const s = state({ player: { ...createTestState().player, currentRegion: 'UK', gold: -120, day: 40 } });
+    expect(buildEndReport(s, 'preview').attributions.some((a) => a.id === 'bankrupt_cashflow')).toBe(false);
+
+    const failed = { ...s, player: { ...s.player, gold: BANKRUPTCY_THRESHOLD } };
+    expect(buildEndReport(failed, 'bankrupt').attributions.some((a) => a.id === 'bankrupt_cashflow')).toBe(true);
+  });
+
+  it('近期经营利润剔除采购流水，大额补货不会被误判成卖不动', () => {
+    const s = state({ player: { ...createTestState().player, currentRegion: 'UK', gold: 1000, day: 30 } });
+    const withLedger = addCash(addCash(s, 1000, 'orderRevenue', { day: 30 }), -900, 'sourcing', { day: 30 });
+    expect(deriveEndMetrics(withLedger).recentDailyProfit).toBe(1000);
+    expect(deriveEndMetrics(withLedger).recentProfitDays).toBe(1);
+  });
+
+  it('终局按净资产与店铺等级双目标评级，破产为 F，中途不评级', () => {
+    const base = state({
+      goal: { day: 180, shopLevel: 2, netWorth: 1000, label: '目标' },
+      player: { ...createTestState().player, currentRegion: 'UK', day: 180, gold: 1200, shopLevel: 2 },
+    });
+    expect(buildEndReport(base, 'deadline').grade).toBe('A');
+    expect(buildEndReport({ ...base, player: { ...base.player, shopLevel: 1 } }, 'deadline').grade).toBe('D');
+    expect(buildEndReport({ ...base, player: { ...base.player, gold: -500 } }, 'bankrupt').grade).toBe('F');
+    expect(buildEndReport(base, 'preview').grade).toBeUndefined();
   });
 
   it('数据健康时不硬编文案：noIssueFound = true', () => {

@@ -32,6 +32,17 @@ describe('Store 现金账本与持久化', () => {
       after.player.gold - before.player.gold,
       2,
     );
+    expect(after.inventory[0].unitCost).toBeCloseTo(-(after.player.gold - before.player.gold) / 2, 2);
+    expect(after.workflowFlags.sourcing_done).toBe(true);
+  });
+
+  it('开局自动上架不冒充玩家完成选品、定价和上架动作', () => {
+    const state = useGameStore.getState();
+    expect(state.inventory.length).toBeGreaterThan(0);
+    expect(state.inventory.some((item) => item.isListed)).toBe(true);
+    expect(state.workflowFlags.sourcing_done).not.toBe(true);
+    expect(state.workflowFlags.pricing_reviewed).not.toBe(true);
+    expect(state.workflowFlags.listing_created).not.toBe(true);
   });
 
   it('优惠券回复后 cashTotal 与金币变化同步', () => {
@@ -273,6 +284,13 @@ describe('Store 调价边界', () => {
       expect(computeNetWorth(after)).toBe(netWorth);
     },
   );
+
+  it('确认相同售价也会记录玩家已核对定价', () => {
+    setListedInventory();
+    const result = useGameStore.getState().updateSellingPrice('prod_stanup_cup', 'self', 30);
+    expect(result.success).toBe(true);
+    expect(useGameStore.getState().workflowFlags.pricing_reviewed).toBe(true);
+  });
 
   it('允许区间端点内的正常售价', () => {
     const product = setListedInventory();

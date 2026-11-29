@@ -15,6 +15,7 @@ export interface StockAlert {
   shippableCount: number;
   /** 因缺货或已超期而发不出的订单数 */
   blockedCount: number;
+  /** 已上架且扣除待发货订单占用后的可售库存。 */
   listedStock: number;
   /** 可售库存还能撑几天 */
   daysOfStock: number;
@@ -38,7 +39,9 @@ export function analyzeStock(state: Pick<GameState, 'player' | 'orders' | 'inven
   }, 0);
 
   const listed = state.inventory.filter((i) => (i.isListed ?? false) && i.quantity > 0);
-  const listedStock = listed.reduce((sum, i) => sum + i.quantity, 0);
+  const listedStock = remainingInventory
+    .filter((i) => (i.isListed ?? false) && i.quantity > 0)
+    .reduce((sum, i) => sum + i.quantity, 0);
 
   const recentOrders = state.orders.filter((o) => o.createdAt >= day - 7).length;
   const avgDailyOrders = Math.max(1, Math.round(recentOrders / 7));

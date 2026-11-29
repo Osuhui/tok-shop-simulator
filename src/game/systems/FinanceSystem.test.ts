@@ -3,6 +3,8 @@ import { FinanceSystem, applyInvestorShare } from './FinanceSystem';
 import { summarizeLedger, ledgerForDay } from '../engine/cash';
 import { summarizeReceivables } from './Receivables';
 import { createTestState, makeTestOrder } from '../testFixtures';
+import { calculateSellPrice } from '../engine/formulas';
+import { getProduct } from '../data/products';
 
 describe('FinanceSystem.dailySettle（现金制 + 账本恒等）', () => {
   beforeEach(() => {
@@ -34,6 +36,37 @@ describe('FinanceSystem.dailySettle（现金制 + 账本恒等）', () => {
     const later = FinanceSystem.generateOrganicOrders({ ...state, orders: firstBatch }, 2);
     expect(later.length).toBeGreaterThan(0);
     expect(later.every((order) => order.expectedPaymentDay === 22)).toBe(true);
+  });
+
+  it('高价降低自然成交，市场参考价保持中性', () => {
+    const product = getProduct('prod_stanup_cup')!;
+    const base = createTestState({
+      difficultyId: 'easy',
+      player: { ...createTestState().player, day: 10 },
+      orders: [makeTestOrder({ orderId: 'existing' })],
+      inventory: [{
+        productId: product.id, quantity: 1000, inboundQuantity: 0,
+        warehouseType: 'self', isListed: true, sellingPrice: 30,
+      }],
+    });
+    vi.mocked(Math.random).mockReturnValue(0.99);
+    const neutralState = {
+      ...base,
+      inventory: [{ ...base.inventory[0], sellingPrice: calculateSellPrice(product, 'SEA', 5) }],
+    };
+    const neutral = FinanceSystem.generateOrganicOrders(neutralState, 10);
+    const expensive = FinanceSystem.generateOrganicOrders({
+      ...neutralState,
+      inventory: [{ ...neutralState.inventory[0], sellingPrice: calculateSellPrice(product, 'SEA', 5) * 1.5 }],
+    }, 10);
+    const unpriced = FinanceSystem.generateOrganicOrders({
+      ...base,
+      inventory: [{ ...base.inventory[0], sellingPrice: undefined }],
+    }, 10);
+
+    expect(neutral.length).toBeGreaterThan(0);
+    expect(expensive.length).toBeLessThan(neutral.length);
+    expect(unpriced.length).toBe(neutral.length);
   });
 
   it('在途应收汇总运输中和已签收未支付订单，不包含待发货与已支付', () => {

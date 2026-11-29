@@ -34,6 +34,7 @@ export type FlowState = Pick<
   | 'reviews'
   | 'difficultyId'
   | 'mainCategory'
+  | 'workflowFlags'
   | 'storyFlags'
 >;
 
@@ -129,7 +130,7 @@ export const FLOW_STEPS: FlowStepDef[] = [
     pitfall: '类目选错要改店；站点与货源/物流不匹配，货到了却发不出去。',
     gameValue: '游戏里站点在开局选好，可去「店铺」切换已解锁站点',
     panel: 'shop',
-    done: (state) => Boolean(state.player.currentRegion),
+    done: (state) => state.workflowFlags.platform_selected === true,
   },
   {
     id: 'entity',
@@ -190,7 +191,7 @@ export const FLOW_STEPS: FlowStepDef[] = [
     pitfall: '只看采购价不看头程；没验货导致批量不良；断货被降权后再也起不来。',
     gameValue: '游戏里到货有在途天数，但无 MOQ 与验货环节（简化）',
     panel: 'sourcing',
-    done: (state) => state.inventory.some((i) => i.quantity > 0),
+    done: (state) => state.workflowFlags.sourcing_done === true,
   },
   {
     id: 'pricing',
@@ -203,8 +204,7 @@ export const FLOW_STEPS: FlowStepDef[] = [
     pitfall: '只算采购价；忘了退货率与广告费；把「毛利」当成「净利」。',
     gameValue: '用「单位经济卡」算：售价 − 采购 − 佣金 − 运费 − 退货摊销 = 毛利',
     panel: 'unitEconomics',
-    done: (state) =>
-      state.inventory.some((i) => (i.isListed ?? false) && typeof i.sellingPrice === 'number' && i.sellingPrice > 0),
+    done: (state) => state.workflowFlags.pricing_reviewed === true,
   },
   {
     id: 'listing',
@@ -217,7 +217,7 @@ export const FLOW_STEPS: FlowStepDef[] = [
     pitfall: '品牌词与绝对化用语（「最」「第一」）；图片侵权；类目错放导致限流。',
     gameValue: '游戏里会做违规词检测并罚款（简化：无主图与关键词权重）',
     panel: 'listing',
-    done: (state) => state.inventory.some((i) => i.isListed === true),
+    done: (state) => state.workflowFlags.listing_created === true,
   },
   {
     id: 'traffic',
@@ -273,7 +273,9 @@ export const FLOW_STEPS: FlowStepDef[] = [
     pitfall: '不理差评；退货当废品扔掉（其实可二次销售）；退款政策没写清楚引发纠纷。',
     gameValue: '游戏里差评可回复（提升声誉/复购），退货按固定比例摊销',
     panel: 'customerInteraction',
-    done: (state) => state.reviews.some((r) => Boolean(r.reply)) || state.orders.some((o) => o.status === 'refunded'),
+    applicable: (state) => state.reviews.length > 0,
+    notApplicableNote: '暂时没有待处理评价；产生评价后可回来回复。',
+    done: (state) => state.reviews.some((r) => Boolean(r.reply)),
   },
   {
     id: 'funds',
@@ -299,6 +301,8 @@ export const FLOW_STEPS: FlowStepDef[] = [
     pitfall: '认证范围不对（做了 CE 却卖到美国）；商标被抢注；外观专利侵权。',
     gameValue: '游戏里按站点×类目要求 CE / FCC / FDA（简化：缺 EPR、GPSR、UN38.3）',
     panel: 'compliance',
+    applicable: (state) => getRequiredProductCerts(state).length > 0,
+    notApplicableNote: '当前站点 × 类目没有额外强制认证；仍须遵守平台与知识产权规则。',
     done: (state) => getRequiredProductCerts(state).every((id) => hasCert(state, id)),
   },
   {
@@ -310,9 +314,9 @@ export const FLOW_STEPS: FlowStepDef[] = [
     realDays: '15 分钟',
     realCost: '$0',
     pitfall: '只看结果不看归因（这单亏了到底是定价、退货，还是运费？）。',
-    gameValue: '游戏里在结束/结算时打开「失败归因报告」即算完成',
+    gameValue: '阅读归因报告至少 15 秒，或点击「我知道了，下次按建议改」后完成',
     panel: 'endReport',
-    done: (state) => Boolean(state.storyFlags?.['end_report_viewed']),
+    done: (state) => state.workflowFlags.report_reviewed === true,
   },
 ];
 

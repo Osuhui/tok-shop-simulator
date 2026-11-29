@@ -133,6 +133,7 @@ export function generateInitialState(opts: NewGameOptions = {}): GameState {
     onboardingRewardClaimed: false,
     cashLedger: startLedger,
     cashTotal: startLedger.reduce((sum, e) => sum + e.amount, 0),
+    workflowFlags: { platform_selected: true },
     // 故事线字段（附录 C.2.1）
     storyFlags: {},
     storyLog: [],

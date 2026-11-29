@@ -174,19 +174,18 @@ export const StageReport: React.FC<StageReportProps> = ({ state, onContinue, onR
   const badReviewDays = useMemo(() => countBadReviewDays(state), [state]);
   const netWorth = useMemo(() => computeNetWorth(state), [state]);
 
-  // P0-3：结算页即"归因报告"的入口——打开即记为流程第 14 步完成，并记录停留时长
+  // 阅读至少 15 秒或点击继续后，才把终局复盘计为完成。
   const report = useMemo(() => buildEndReport(state, state.endReason), [state]);
   const clickedNextRef = useRef(false);
-  const markEndReportViewed = useGameStore((s) => s.markEndReportViewed);
+  const markEndReportReviewed = useGameStore((s) => s.markEndReportReviewed);
 
   useEffect(() => {
-    markEndReportViewed();
     const openedAt = Date.now();
     const day = state.player.day;
     return () => {
-      // 卸载时读 ref 是刻意的：这里只需要"离开这一刻"的最终值
       // eslint-disable-next-line react-hooks/exhaustive-deps
       const clicked = clickedNextRef.current;
+      if (clicked || Date.now() - openedAt >= 15_000) markEndReportReviewed();
       track('end_report_view', day, {
         reason: report.reason,
         durationMs: Date.now() - openedAt,
@@ -198,6 +197,7 @@ export const StageReport: React.FC<StageReportProps> = ({ state, onContinue, onR
 
   const handleContinue = () => {
     clickedNextRef.current = true;
+    markEndReportReviewed();
     onContinue();
   };
 

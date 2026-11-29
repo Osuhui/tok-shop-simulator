@@ -72,6 +72,14 @@ export function migrateState(raw: GameState): GameState {
     competitionPressure: raw.competitionPressure ?? 1,
     hotCategories: raw.hotCategories ?? [],
     season: raw.season ?? 0,
+    workflowFlags: {
+      platform_selected: true,
+      sourcing_done: (raw.inventory ?? []).some((i) => i.quantity > 0 || i.inboundQuantity > 0),
+      pricing_reviewed: (raw.inventory ?? []).some((i) => (i.isListed ?? false) && (i.sellingPrice ?? 0) > 0),
+      listing_created: (raw.inventory ?? []).some((i) => i.isListed ?? false),
+      report_reviewed: raw.storyFlags?.end_report_viewed === true,
+      ...(raw.workflowFlags ?? {}),
+    },
     // 故事线字段（2.2.0 新增）
     storyFlags: raw.storyFlags ?? {},
     storyLog: raw.storyLog ?? [],

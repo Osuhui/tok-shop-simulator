@@ -3,6 +3,7 @@
 // ============================================================
 import type { Product, RegionId, InventoryItem, GameState } from '../types';
 import { calculatePurchaseCost } from '../engine/formulas';
+import { round2 } from '../engine/cash';
 import { getProductsByRegion } from '../data/products';
 import { IDENTITIES } from '../data/identities';
 
@@ -53,6 +54,7 @@ export const SourcingSystem = {
       warehouseType,
       storageFeePerDay: warehouseType === 'overseas' ? 0.05 : 0,
       arrivalDay,
+      unitCost: round2(cost / quantity),
       isListed: false, // 新采购到货后需主动上架才能接收自然流量
     };
 

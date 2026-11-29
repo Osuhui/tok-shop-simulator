@@ -95,6 +95,12 @@ describe('SaveSystem.migrateState', () => {
     // 订单补 taxAmount，库存默认上架
     expect(migrated.orders[0].taxAmount).toBe(0);
     expect(migrated.inventory[0].isListed).toBe(true);
+    expect(migrated.workflowFlags).toMatchObject({
+      platform_selected: true,
+      sourcing_done: true,
+      pricing_reviewed: false,
+      listing_created: false,
+    });
     // 玩家数据原样保留
     expect(migrated.player.gold).toBe(1234);
     expect(migrated.player.day).toBe(42);

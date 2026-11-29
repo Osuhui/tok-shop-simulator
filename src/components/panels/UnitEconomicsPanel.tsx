@@ -3,7 +3,8 @@ import { Panel } from '../ui/Panel';
 import { useGameStore } from '../../stores/gameStore';
 import { getProduct } from '../../game/data/products';
 import { getRegionConfig } from '../../game/data/regions';
-import { calculateDailyOperatingCost, getSellingPriceRange } from '../../game/engine/formulas';
+import { calculateDailyFixedCost, getSellingPriceRange } from '../../game/engine/formulas';
+import { getActiveRuleMults } from '../../game/engine/StoryDirector';
 import { round2 } from '../../game/engine/cash';
 import {
   computeUnitEconomics,
@@ -19,28 +20,27 @@ interface Props {
   onClose: () => void;
 }
 
-/** 每日固定成本 = 运营 + 人工（月薪/30）+ 海外仓仓储 */
 function useDailyFixedCost(): number {
-  const shopLevel = useGameStore((s) => s.player.shopLevel);
+  const player = useGameStore((s) => s.player);
   const employees = useGameStore((s) => s.employees);
   const inventory = useGameStore((s) => s.inventory);
-  return useMemo(() => {
-    const operating = calculateDailyOperatingCost(shopLevel);
-    const salary = employees.reduce((sum, e) => sum + e.salary, 0) / 30;
-    const storage = inventory
-      .filter((i) => i.warehouseType === 'overseas' && i.quantity > 0)
-      .reduce((sum, i) => sum + i.quantity * (i.storageFeePerDay ?? 0.05), 0);
-    return round2(operating + salary + storage);
-  }, [shopLevel, employees, inventory]);
+  return calculateDailyFixedCost(
+    { player, employees, inventory },
+    getActiveRuleMults(useGameStore.getState()).costMult.operating,
+  );
 }
 
 export const UnitEconomicsPanel: React.FC<Props> = ({ onClose }) => {
   const inventory = useGameStore((s) => s.inventory);
   const player = useGameStore((s) => s.player);
   const carrierId = useGameStore((s) => s.carrierId);
+  const employees = useGameStore((s) => s.employees);
   const updateSellingPrice = useGameStore((s) => s.updateSellingPrice);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
   const dailyFixedCost = useDailyFixedCost();
+  const [channel, setChannel] = useState<'organic' | 'influencer'>('organic');
+  const customerServiceCount = employees.filter((employee) => employee.role === 'cs').length;
+  const influencerCommissionRate = channel === 'influencer' ? 0.15 : 0;
 
   const skus = useMemo(
     () => inventory.filter((i) => i.quantity > 0 || i.inboundQuantity > 0),
@@ -82,8 +82,11 @@ export const UnitEconomicsPanel: React.FC<Props> = ({ onClose }) => {
       sellingPrice: trialPrice,
       shippingMultiplier: mult,
       dailyFixedCost,
+      unitCost: selected.unitCost,
+      customerServiceCount,
+      influencerCommissionRate,
     });
-  }, [product, selected, region, trialPrice, mult, dailyFixedCost]);
+  }, [product, selected, region, trialPrice, mult, dailyFixedCost, customerServiceCount, influencerCommissionRate]);
 
   const savedResult = useMemo(() => {
     if (!product || !selected) return null;
@@ -93,8 +96,11 @@ export const UnitEconomicsPanel: React.FC<Props> = ({ onClose }) => {
       sellingPrice: baselinePrice,
       shippingMultiplier: mult,
       dailyFixedCost,
+      unitCost: selected.unitCost,
+      customerServiceCount,
+      influencerCommissionRate,
     });
-  }, [product, selected, region, baselinePrice, mult, dailyFixedCost]);
+  }, [product, selected, region, baselinePrice, mult, dailyFixedCost, customerServiceCount, influencerCommissionRate]);
 
   const health = result ? describePriceHealth(result) : null;
   const priceChanged = Math.abs(trialPrice - baselinePrice) > 0.009;
@@ -149,10 +155,29 @@ export const UnitEconomicsPanel: React.FC<Props> = ({ onClose }) => {
         })}
       </div>
 
+      <div className="flex flex-wrap items-center gap-2 mb-3">
+        <span className="text-[11px] text-slate-500">订单渠道</span>
+        <button
+          onClick={() => setChannel('organic')}
+          className={`px-2.5 py-1 rounded-lg text-xs cursor-pointer ${channel === 'organic' ? 'bg-cyan-600 text-white' : 'bg-slate-800 text-slate-400'}`}
+        >
+          自然订单
+        </button>
+        <button
+          onClick={() => setChannel('influencer')}
+          className={`px-2.5 py-1 rounded-lg text-xs cursor-pointer ${channel === 'influencer' ? 'bg-purple-600 text-white' : 'bg-slate-800 text-slate-400'}`}
+        >
+          达人订单（佣金 15%）
+        </button>
+        <span className="ml-auto text-[11px] text-slate-400">
+          此价位自然需求约为市场价 ×{result.priceDemandMultiplier.toFixed(2)}
+        </span>
+      </div>
+
       {/* 三个核心数字必须在同一屏 */}
       <div className="grid grid-cols-3 gap-2 mb-4">
         <BigNumber
-          label="单件毛利"
+          label="保守毛利"
           value={formatGold(result.grossProfit)}
           tone={result.grossProfit >= 0 ? 'emerald' : 'rose'}
           hint={`毛利率 ${(result.grossMargin * 100).toFixed(1)}%（含≈项）`}
@@ -211,14 +236,12 @@ export const UnitEconomicsPanel: React.FC<Props> = ({ onClose }) => {
           <span className="text-[10px] text-slate-500">
             允许售价 ${priceRange.min.toFixed(2)}–${priceRange.max.toFixed(2)} · 当前 {formatGold(baselinePrice)}
           </span>
-          {priceChanged && (
-            <button
-              onClick={handleSavePrice}
-              className="ml-auto bg-purple-600 hover:bg-purple-700 text-white text-xs px-3 py-1.5 rounded-lg cursor-pointer"
-            >
-              按 {formatGold(trialPrice)} 上架
-            </button>
-          )}
+          <button
+            onClick={handleSavePrice}
+            className="ml-auto bg-purple-600 hover:bg-purple-700 text-white text-xs px-3 py-1.5 rounded-lg cursor-pointer"
+          >
+            {priceChanged ? `按 ${formatGold(trialPrice)} 上架` : '确认定价'}
+          </button>
         </div>
       </div>
 
@@ -265,14 +288,14 @@ export const UnitEconomicsPanel: React.FC<Props> = ({ onClose }) => {
           ，还没有进真实结算。
         </p>
         <p className="text-[11px] text-slate-400">
-          财务页实际会看到的单件毛利是{' '}
+          与游戏结算同口径的单件贡献是{' '}
           <span className="text-emerald-300 font-mono">{formatGold(result.settledGrossProfit)}</span>
-          （比卡面高 {formatGold(result.estimatedCost)}，就是上面两个 ≈ 项）。
-          而真实世界的保本价还要再高一点：
+          （比卡面高 {formatGold(result.estimatedCost)}，就是上面两个 ≈ 项；财务页按日汇总，不展示单件毛利）。
+          现实全成本保本价还要再高一点：
           <span className="text-amber-300 font-mono"> ≈{formatGold(result.realBreakEvenPrice)}</span>。
         </p>
         <p className="text-[11px] text-slate-500">
-          已进结算的项：采购、平台佣金、尾程运费、退货摊销。卡面毛利用的是<span className="text-slate-300">保守口径</span>
+          已进结算的项：实际采购、平台佣金、尾程运费、退款摊销{channel === 'influencer' ? '、达人佣金' : ''}。卡面毛利用的是<span className="text-slate-300">保守口径</span>
           （把 ≈ 项也先扣掉），宁可少算利润，也别在真实世界被打脸。
         </p>
       </div>

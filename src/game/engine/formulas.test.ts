@@ -2,8 +2,15 @@ import { describe, it, expect } from 'vitest';
 import {
   getLevelUpRequirement,
   calculateDailyOperatingCost,
+  calculateDailyFixedCost,
   calculatePlatformFee,
+  calculatePriceDemandMultiplier,
+  calculateRefundRate,
+  marketReferencePrice,
 } from './formulas';
+import { createTestState } from '../testFixtures';
+import { getProduct } from '../data/products';
+import { getRegionConfig } from '../data/regions';
 
 describe('formulas', () => {
   it('getLevelUpRequirement：Lv1-2 营收、订单与金币线性增长', () => {
@@ -30,6 +37,36 @@ describe('formulas', () => {
     expect(calculateDailyOperatingCost(10)).toBe(160);
     // 单调递增：规模越大固定开支越高
     expect(calculateDailyOperatingCost(6)).toBeGreaterThan(calculateDailyOperatingCost(5));
+  });
+
+  it('calculateDailyFixedCost 统一运营、薪资日均和海外仓仓储，并应用剧情倍率', () => {
+    const state = createTestState({
+      employees: [{ id: 'E1', role: 'cs', name: '客服', salary: 3000, hiredDay: 1 }],
+      inventory: [{
+        productId: 'prod_stanup_cup', quantity: 100, inboundQuantity: 0,
+        warehouseType: 'overseas', storageFeePerDay: 0.05,
+      }],
+    });
+    expect(calculateDailyFixedCost(state)).toBe(calculateDailyOperatingCost(1) + 100 + 5);
+    expect(calculateDailyFixedCost(state, 2)).toBe(calculateDailyOperatingCost(1) * 2 + 100 + 5);
+  });
+
+  it('calculatePriceDemandMultiplier：默认价中性，涨价降需求、低价增需求且限制上下限', () => {
+    const product = getProduct('prod_stanup_cup')!;
+    const reference = marketReferencePrice(product, 'UK');
+    expect(calculatePriceDemandMultiplier(product, 'UK', reference)).toBe(1);
+    expect(calculatePriceDemandMultiplier(product, 'UK', reference * 1.5)).toBeLessThan(1);
+    expect(calculatePriceDemandMultiplier(product, 'UK', reference * 0.5)).toBeGreaterThan(1);
+    expect(calculatePriceDemandMultiplier(product, 'UK', 0.01)).toBe(1.6);
+    expect(calculatePriceDemandMultiplier(product, 'UK', 10_000)).toBe(0.25);
+    expect(calculatePriceDemandMultiplier(product, 'UK', 0)).toBe(0);
+  });
+
+  it('calculateRefundRate：客服最多降低 20% 退款率', () => {
+    const region = getRegionConfig('UK');
+    expect(calculateRefundRate(region, 0)).toBe(region.returnRate);
+    expect(calculateRefundRate(region, 1)).toBeCloseTo(region.returnRate * 0.97);
+    expect(calculateRefundRate(region, 100)).toBeCloseTo(region.returnRate * 0.8);
   });
 
   it('calculatePlatformFee：按费率计算并四舍五入', () => {

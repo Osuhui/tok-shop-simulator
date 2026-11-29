@@ -53,7 +53,7 @@ describe('UnitEconomicsPanel 单位经济卡', () => {
     const { container } = render(<UnitEconomicsPanel onClose={onClose} />);
 
     const text = container.textContent ?? '';
-    expect(text).toContain('单件毛利');
+    expect(text).toContain('保守毛利');
     expect(text).toContain('保本价');
     expect(text).toContain('日平衡单量');
     expect(text).toContain('成本拆解');
@@ -170,8 +170,11 @@ describe('EndReportPanel 归因报告', () => {
     expect(text).toContain('根本原因');
     expect(text).toContain('下次建议');
     expect(text).toContain('数据证据');
-    // 流程第 14 步的完成判定挂在这个 flag 上
+    // 打开报告本身不完成复盘，确认建议后才写回明确动作标记
+    expect(useGameStore.getState().storyFlags.end_report_viewed).not.toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: '我知道了，下次按建议改' }));
     expect(useGameStore.getState().storyFlags.end_report_viewed).toBe(true);
+    expect(useGameStore.getState().workflowFlags.report_reviewed).toBe(true);
   });
 
   it('中途打开是预览，不显示“第 N 天到期”的终局文案', () => {

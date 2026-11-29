@@ -9,7 +9,13 @@
 // - 恒等式：Δgold == netProfit + financingNet + taxNet。
 // ============================================================
 import type { GameState, Order, InventoryItem } from '../types';
-import { calculatePlatformFee, calculateDailyOperatingCost, calculateExpectedPaymentDay } from '../engine/formulas';
+import {
+  calculateDailyOperatingCost,
+  calculateExpectedPaymentDay,
+  calculatePlatformFee,
+  calculatePriceDemandMultiplier,
+  calculateRefundRate,
+} from '../engine/formulas';
 import { getRegionConfig } from '../data/regions';
 import { getProduct } from '../data/products';
 import { seasonForDay } from '../data/seasonConfig';
@@ -101,7 +107,7 @@ export const FinanceSystem = {
 
     // --- 退款（客服降低退货率；被拒收的单不再走退款）---
     const csCount = state.employees.filter((e) => e.role === 'cs').length;
-    const refundRate = region.returnRate * Math.max(0.8, 1 - 0.03 * csCount);
+    const refundRate = calculateRefundRate(region, csCount);
     for (const o of settledOrders) {
       if (rejectedIds.has(o.orderId)) continue;
       if (Math.random() < refundRate) {
@@ -204,91 +210,72 @@ export const FinanceSystem = {
 
     const taxRate = getTaxRule(state.player.currentRegion).rate;
     const orders: Order[] = [];
+    const pushOrder = (item: InventoryItem, quantity: number, price: number, orderId: string) => {
+      const totalAmount = round2(price * quantity);
+      orders.push({
+        orderId,
+        productId: item.productId,
+        productName: getProduct(item.productId)?.name ?? item.productId,
+        quantity,
+        unitPrice: round2(price),
+        totalAmount,
+        taxAmount: round2(totalAmount * taxRate),
+        shippingCost: 0,
+        platformFeeRate: region.platformFeeRate,
+        status: 'pending',
+        shippingType: item.warehouseType,
+        region: state.player.currentRegion,
+        createdAt: day,
+        deadline: day + 2,
+        isCOD: region.supportsCOD,
+        expectedPaymentDay: calculateExpectedPaymentDay(state, day),
+      });
+    };
 
     for (let i = 0; i < traffic; i++) {
       const invItem = availableProducts[Math.floor(Math.random() * availableProducts.length)];
-      // 自然流量 = 零售散单：每单只买 1 件（高等级店铺偶尔 +1）。
-      // 想上规模必须靠达人带货/投流——这是"策略梯度"的来源（P3-7 标定）。
+      const stockKey = `${invItem.productId}:${invItem.warehouseType}`;
+      if ((availableStock.get(stockKey) ?? 0) <= 0) continue;
       const qty = 1 + (state.player.shopLevel >= 5 && Math.random() < 0.2 ? 1 : 0);
-
-      // 限制不超过可售余量（防止超卖）
-      const actualQty = reserveStock(availableStock, invItem.productId, invItem.warehouseType, qty);
-      if (actualQty <= 0) continue;
-
-      // 使用库存商品的售价（上架时设定），而非随机区域价格
-      // 若未设定售价（旧存档），回退到区域价格带
       const unitPrice = invItem.sellingPrice ?? (
         invItem.warehouseType === 'overseas'
           ? region.customerPriceRange[1] * (0.8 + Math.random() * 0.2)
           : region.customerPriceRange[0] + Math.random() * (region.customerPriceRange[1] - region.customerPriceRange[0])
       );
-
-      // 促销系统（Phase 2-2）：检查该商品是否有活跃促销
       const activePromo = (state.promotions ?? []).find(
         p => p.productId === invItem.productId &&
              p.warehouseType === invItem.warehouseType &&
              day >= p.startedDay &&
              day < p.startedDay + p.durationDays
       );
+      const finalUnitPrice = activePromo
+        ? round2(unitPrice * (1 - activePromo.discountPercent / 100))
+        : unitPrice;
+      const product = getProduct(invItem.productId);
+      const demandMultiplier = product && invItem.sellingPrice !== undefined
+        ? calculatePriceDemandMultiplier(product, state.player.currentRegion, finalUnitPrice)
+        : 1;
+      if (demandMultiplier < 1 && Math.random() >= demandMultiplier) continue;
 
-      let finalUnitPrice = unitPrice;
+      const actualQty = reserveStock(availableStock, invItem.productId, invItem.warehouseType, qty);
+      if (actualQty <= 0) continue;
+      pushOrder(invItem, actualQty, finalUnitPrice, `ORG-${day}-${i}`);
+
       if (activePromo) {
-        // 应用折扣
-        finalUnitPrice = round2(unitPrice * (1 - activePromo.discountPercent / 100));
-        // 促销商品有更高的成交概率（折扣吸引顾客）
-        // 20% 折扣 → 1.5x 成交率，50% 折扣 → 3x 成交率
         const boostFactor = 1 + (activePromo.discountPercent / 100) * 2;
-        // 通过生成多个"虚拟流量"来模拟 boosted 成交率
         const extraOrders = Math.floor(boostFactor - 1);
         for (let j = 0; j < extraOrders; j++) {
-          if (Math.random() < 0.7) { // 70% 概率额外成交
+          if (Math.random() < 0.7) {
             const extraQty = reserveStock(availableStock, invItem.productId, invItem.warehouseType, 1);
-            if (extraQty > 0) {
-              const extraTotal = round2(finalUnitPrice * extraQty);
-              orders.push({
-                orderId: `ORG-PROMO-${day}-${i}-${j}`,
-                productId: invItem.productId,
-                productName: getProduct(invItem.productId)?.name ?? invItem.productId,
-                quantity: extraQty,
-                unitPrice: round2(finalUnitPrice),
-                totalAmount: extraTotal,
-                taxAmount: round2(extraTotal * taxRate),
-                shippingCost: 0,
-                platformFeeRate: region.platformFeeRate,
-                status: 'pending',
-                shippingType: invItem.warehouseType,
-                region: state.player.currentRegion,
-                createdAt: day,
-                deadline: day + 2,
-                isCOD: region.supportsCOD,
-                expectedPaymentDay: calculateExpectedPaymentDay(state, day),
-              });
-            }
+            if (extraQty > 0) pushOrder(invItem, extraQty, finalUnitPrice, `ORG-PROMO-${day}-${i}-${j}`);
           }
         }
       }
 
-      const totalAmount = round2(finalUnitPrice * actualQty);
-      const isCOD = region.supportsCOD;
-
-      orders.push({
-        orderId: `ORG-${day}-${i}`,
-        productId: invItem.productId,
-        productName: getProduct(invItem.productId)?.name ?? invItem.productId,
-        quantity: actualQty,
-        unitPrice: round2(finalUnitPrice),
-        totalAmount,
-        taxAmount: round2(totalAmount * taxRate),
-        shippingCost: 0,
-        platformFeeRate: region.platformFeeRate,
-        status: 'pending',
-        shippingType: invItem.warehouseType,
-        region: state.player.currentRegion,
-        createdAt: day,
-        deadline: day + 2,
-        isCOD,
-        expectedPaymentDay: calculateExpectedPaymentDay(state, day),
-      });
+      if (demandMultiplier > 1 && Math.random() < demandMultiplier - 1) {
+        const extraQty = reserveStock(availableStock, invItem.productId, invItem.warehouseType, 1);
+        if (extraQty > 0) pushOrder(invItem, extraQty, finalUnitPrice, `ORG-PRICE-${day}-${i}`);
+      }
     }
 
     // 首单保底：如果正常流量没产生订单，强制生成3单

@@ -26,7 +26,12 @@ import { replyToReview } from '../game/systems/CustomerInteractionSystem';
 import { ListingSystem } from '../game/systems/ListingSystem';
 import { AffiliateSystem } from '../game/systems/AffiliateSystem';
 import { ship as shipFulfillment } from '../game/systems/Fulfillment';
-import { calculateSellPrice, getSellingPriceRange, isValidSellingPrice } from '../game/engine/formulas';
+import {
+  BANKRUPTCY_THRESHOLD,
+  calculateSellPrice,
+  getSellingPriceRange,
+  isValidSellingPrice,
+} from '../game/engine/formulas';
 import { RegionSystem } from '../game/systems/RegionSystem';
 import { getRegionConfig } from '../game/data/regions';
 import { applyUpgrade } from '../game/systems/ShopSystem';
@@ -151,8 +156,8 @@ interface GameStore extends GameState {
   addNotification: (title: string, message: string, type: Notification['type'], day?: number) => void;
   markNotificationRead: (id: string) => void;
 
-  /** 教学层：标记"看过归因报告"（流程地图第 14 步的完成判定） */
-  markEndReportViewed: () => void;
+  /** 教学层：停留至少 15 秒或确认建议后，标记复盘完成。 */
+  markEndReportReviewed: () => void;
 
   // 事件
   activeEvent: GameEvent | null;
@@ -206,6 +211,7 @@ function pickGameState(store: GameState): GameState {
     metricsHistory: store.metricsHistory ?? createInitialMetricsHistory(),
     cashLedger: store.cashLedger ?? [],
     cashTotal: store.cashTotal ?? 0,
+    workflowFlags: store.workflowFlags ?? {},
     // 故事线字段
     storyFlags: store.storyFlags ?? {},
     storyLog: store.storyLog ?? [],
@@ -314,12 +320,17 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const item = result.inventoryItem!; // success 即保证存在
     const inventory = [...store.inventory];
     if (existingIdx >= 0) {
+      const existing = inventory[existingIdx];
+      const existingUnits = existing.quantity + existing.inboundQuantity;
+      const existingUnitCost = existing.unitCost ?? product.cost;
+      const totalUnits = existingUnits + quantity;
       inventory[existingIdx] = {
-        ...inventory[existingIdx],
-        inboundQuantity: inventory[existingIdx].inboundQuantity + quantity,
+        ...existing,
+        inboundQuantity: existing.inboundQuantity + quantity,
+        unitCost: round2((existingUnits * existingUnitCost + result.cost) / totalUnits),
         // 保留最早到货日：重复采购不得把已有在途批次一并推迟（否则天天买=永远不到货）
         arrivalDay: Math.min(
-          inventory[existingIdx].arrivalDay ?? Infinity,
+          existing.arrivalDay ?? Infinity,
           item.arrivalDay ?? Infinity,
         ),
       };
@@ -328,11 +339,23 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
 
     // 扣款（记账：采购成本在购买当日入账）
-    const next = addCash({ ...store, inventory }, -result.cost, 'sourcing', {
-      day: store.player.day,
-      label: `${product.name}×${quantity}`,
+    const next = addCash(
+      {
+        ...store,
+        inventory,
+        workflowFlags: { ...store.workflowFlags, sourcing_done: true },
+      },
+      -result.cost,
+      'sourcing',
+      { day: store.player.day, label: `${product.name}×${quantity}` },
+    );
+    set({
+      player: next.player,
+      inventory: next.inventory,
+      cashLedger: next.cashLedger,
+      cashTotal: next.cashTotal,
+      workflowFlags: next.workflowFlags,
     });
-    set({ player: next.player, inventory: next.inventory, cashLedger: next.cashLedger, cashTotal: next.cashTotal });
     get().addNotification('采购成功', `已采购 ${quantity} 件 ${product.name}，预计 Day ${item.arrivalDay} 到货`, 'success');
     return { success: true };
   },
@@ -374,7 +397,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
       const inventory = store.inventory.map(i =>
         i.productId === productId ? { ...i, isListed: true, listedTitle: title, sellingPrice } : i,
       );
-      set({ inventory });
+      set({
+        inventory,
+        workflowFlags: { ...store.workflowFlags, listing_created: true },
+      });
       get().addNotification('上架成功', `商品 "${title}" 已上架（售价 $${sellingPrice}），开始接收自然流量订单`, 'success');
     }
 
@@ -406,8 +432,18 @@ export const useGameStore = create<GameStore>((set, get) => ({
         ? { ...i, sellingPrice }
         : i
     );
-    set({ inventory });
-    get().addNotification('调价成功', `${product.name} 售价已调整为 $${sellingPrice.toFixed(2)}`, 'success');
+    const changed = item.sellingPrice !== sellingPrice;
+    set({
+      inventory,
+      workflowFlags: { ...store.workflowFlags, pricing_reviewed: true },
+    });
+    get().addNotification(
+      changed ? '调价成功' : '定价已确认',
+      changed
+        ? `${product.name} 售价已调整为 $${sellingPrice.toFixed(2)}`
+        : `${product.name} 的售价 $${sellingPrice.toFixed(2)} 已完成成本核对`,
+      'success',
+    );
     return { success: true };
   },
 
@@ -495,7 +531,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const result = RegionSystem.switchRegion(store.player, regionId);
     if (result.success) {
       const player = { ...store.player, currentRegion: regionId };
-      set({ player });
+      set({
+        player,
+        workflowFlags: { ...store.workflowFlags, platform_selected: true },
+      });
       get().addNotification('区域切换', result.message, 'info');
     }
     return result;
@@ -771,11 +810,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   // === 教学层（P0 流程地图 / 归因报告） ===
-  markEndReportViewed: () => {
-    // 复用 storyFlags 存"看过归因报告"：流程地图第 14 步据此派生完成，
-    // 不新增 GameState 字段（旧存档无需迁移）。
+  markEndReportReviewed: () => {
     set(state => ({
-      storyFlags: { ...(state.storyFlags ?? {}), end_report_viewed: true },
+      workflowFlags: { ...state.workflowFlags, report_reviewed: true },
+      storyFlags: { ...state.storyFlags, end_report_viewed: true },
     }));
   },
 
@@ -1026,7 +1064,7 @@ function advanceOneDay(
   nextState = { ...nextState, notifications: get().notifications };
 
   // 破产优先；达标也必须先看完终局回顾，再进入胜利或超期结算。
-  if (nextState.player.gold <= -500) {
+  if (nextState.player.gold <= BANKRUPTCY_THRESHOLD) {
     set({ ...nextState, gamePhase: 'gameOver', endReason: 'bankrupt' });
     return;
   }

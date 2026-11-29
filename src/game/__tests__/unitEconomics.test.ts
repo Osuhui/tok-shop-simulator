@@ -19,6 +19,7 @@ import {
 } from '../systems/UnitEconomics';
 import { getProduct } from '../data/products';
 import { getRegionConfig } from '../data/regions';
+import { calculatePriceDemandMultiplier, calculateRefundRate, calculateSellPrice } from '../engine/formulas';
 
 const product = getProduct('prod_stanup_cup')!;
 const uk = getRegionConfig('UK');
@@ -81,7 +82,50 @@ describe('UnitEconomics 单位经济卡', () => {
     expect(bad.grossProfit).toBeLessThan(0);
     const health = describePriceHealth(bad);
     expect(health.level).toBe('loss');
-    expect(health.text).toContain('保本价');
+    expect(health.text).toContain('结算口径');
+  });
+
+  it('实际采购折扣会进入毛利和保本价，不丢在标准成本里', () => {
+    const discounted = computeUnitEconomics({ product, region: uk, sellingPrice: 30, unitCost: product.cost * 0.8 });
+    const standard = computeUnitEconomics({ product, region: uk, sellingPrice: 30 });
+    expect(discounted.settledGrossProfit).toBeGreaterThan(standard.settledGrossProfit);
+    expect(calculateBreakEvenPrice({ product, region: uk, unitCost: product.cost * 0.8 })).toBeLessThan(
+      calculateBreakEvenPrice({ product, region: uk }),
+    );
+  });
+
+  it('客服减免后的退款率与结算共用，达人佣金计入单件贡献', () => {
+    const result = computeUnitEconomics({
+      product,
+      region: uk,
+      sellingPrice: 30,
+      customerServiceCount: 2,
+      influencerCommissionRate: 0.15,
+    });
+    const refund = result.lines.find((line) => line.key === 'returnAmortization');
+    const influencer = result.lines.find((line) => line.key === 'influencerCommission');
+    expect(refund?.amount).toBeCloseTo(30 * calculateRefundRate(uk, 2), 2);
+    expect(influencer?.amount).toBe(4.5);
+    expect(result.breakEvenPrice).toBeGreaterThan(
+      calculateBreakEvenPrice({ product, region: uk, customerServiceCount: 2 }),
+    );
+  });
+
+  it('市场参考价为中性，降价提升需求且倍率有上限', () => {
+    const reference = calculateSellPrice(product, 'UK', 5);
+    expect(calculatePriceDemandMultiplier(product, 'UK', reference)).toBe(1);
+    expect(calculatePriceDemandMultiplier(product, 'UK', reference * 0.8)).toBeGreaterThan(1);
+    expect(calculatePriceDemandMultiplier(product, 'UK', reference * 1.2)).toBeLessThan(1);
+    expect(calculatePriceDemandMultiplier(product, 'UK', 0.01)).toBeLessThanOrEqual(1.6);
+    expect(calculatePriceDemandMultiplier(product, 'UK', 0)).toBe(0);
+  });
+
+  it('多件亏损结论按单件计算，不把整单亏损误写成单件亏损', () => {
+    const breakEven = calculateBreakEvenPrice({ product, region: uk });
+    const result = computeUnitEconomics({ product, region: uk, sellingPrice: breakEven * 0.7, quantity: 3 });
+    expect(describePriceHealth(result).text).toContain(
+      `每卖一件约亏 $${Math.abs(result.settledGrossProfit / 3).toFixed(2)}`,
+    );
   });
 
   it('毛利率过薄（<15%）会给出警告而不是"赚了"', () => {

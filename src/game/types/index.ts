@@ -141,6 +141,8 @@ export interface InventoryItem {
   listedTitle?: string;
   /** 售价（上架时设定，影响自然流量订单的成交价） */
   sellingPrice?: number;
+  /** 实际采购单价（含身份/批量折扣）；旧存档缺省时按商品标准成本 */
+  unitCost?: number;
 }
 
 // ============================================================
@@ -653,6 +655,8 @@ export interface GameState {
   metricsHistory?: MetricHistory;        // 经营指标历史（净资产/营收/支出/订单，按日滚动，供数据看板可视化）
   cashLedger: CashEntry[];               // 近几日的现金流水（报表与对账的唯一来源）
   cashTotal: number;                     // 历史累计现金变动（与流水并行，用于全周期对账）
+  // 教学流程：只记录玩家明确完成的动作，避免自动上架/初始库存冒充玩家操作
+  workflowFlags: Record<string, boolean>;
   // 故事线字段（附录 C.2.1）
   storyFlags: Record<string, boolean>;   // 剧情标记：世界观事实
   storyLog: StoryLogEntry[];             // 剧情日志：结局回顾的唯一来源

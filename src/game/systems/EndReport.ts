@@ -16,8 +16,11 @@ import { getProduct } from '../data/products';
 import { getRegionConfig } from '../data/regions';
 import { round2 } from '../engine/cash';
 import { computeInventoryValue, computeNetWorth } from '../engine/valuation';
-import { calculateDailyOperatingCost } from '../engine/formulas';
-import { calculateBreakEvenPrice } from './UnitEconomics';
+import { BANKRUPTCY_THRESHOLD, calculateDailyFixedCost } from '../engine/formulas';
+import { getActiveRuleMults } from '../engine/StoryDirector';
+import { computeUnitEconomics } from './UnitEconomics';
+import { shippingMultiplier } from './CarriersSystem';
+import { summarizeLedger } from '../engine/cash';
 import { summarizeReceivables } from './Receivables';
 
 export type EndReason = 'bankrupt' | 'deadline' | 'preview';
@@ -43,8 +46,12 @@ export interface EndReportMetric {
   tone?: 'good' | 'bad' | 'neutral';
 }
 
+export type EndReportGrade = 'S' | 'A' | 'B' | 'C' | 'D' | 'F';
+
 export interface EndReport {
   reason: EndReason;
+  grade?: EndReportGrade;
+  gradeLabel?: string;
   /** 一句话结论 */
   headline: string;
   /** 关键指标（数据来自 state） */
@@ -80,18 +87,22 @@ export interface EndReportMetrics {
   totalFines: number;
   auditRisk: number;
   latePenalty: number;
-  /** 最近 7 天日均利润（来自 metricsHistory） */
+  /** 近期日均经营利润；优先用流水并剔除采购/升级/办证等一次性支出。 */
   recentDailyProfit: number;
-  /** 售价低于真实保本价（含头程/支付费估算）的 SKU */
+  recentProfitDays: number;
+  shopLevel: number;
+  targetShopLevel: number;
+  /** 按结算口径确实亏损的在售 SKU。 */
   belowBreakEvenSkus: Array<{
     product: Product;
     item: InventoryItem;
     price: number;
-    /** 保本价（结算口径） */
     breakEven: number;
-    /** 真实保本价（含 ≈ 头程/支付费），更保守 */
     realBreakEven: number;
+    settledUnitProfit: number;
   }>;
+  /** 仅低于含 ≈ 项的现实保本价、但游戏结算仍不亏的 SKU。 */
+  belowRealBreakEvenSkus: EndReportMetrics['belowBreakEvenSkus'];
   dailyFixedCost: number;
 }
 
@@ -107,29 +118,65 @@ export function deriveEndMetrics(state: GameState): EndReportMetrics {
   ).length;
   const codRejected = state.orders.filter((o) => o.status === 'cancelled' && o.isCOD).length;
 
-  const revenueHistory = state.metricsHistory?.revenue ?? [];
-  const expenseHistory = state.metricsHistory?.expense ?? [];
-  const recentLength = Math.min(7, revenueHistory.length);
-  const recentRevenue = revenueHistory.slice(-recentLength).reduce((a, b) => a + b, 0);
-  const recentExpense = expenseHistory.slice(-recentLength).reduce((a, b) => a + b, 0);
-  const recentDailyProfit = recentLength > 0 ? round2((recentRevenue - recentExpense) / recentLength) : 0;
-
-  const belowBreakEvenSkus: EndReportMetrics['belowBreakEvenSkus'] = [];
-  for (const item of state.inventory) {
-    if ((item.sellingPrice ?? 0) <= 0) continue;
-    const product = getProduct(item.productId);
-    if (!product) continue;
-    const breakEven = calculateBreakEvenPrice({ product, region });
-    const realBreakEven = calculateBreakEvenPrice({ product, region, includeEstimated: true });
-    // 用更保守的"真实保本价"判定：宁可提前警告，也别让玩家以为"财务没亏就没事"
-    if (item.sellingPrice! < realBreakEven) {
-      belowBreakEvenSkus.push({ product, item, price: item.sellingPrice!, breakEven, realBreakEven });
-    }
+  const ledgerDays = [...new Set(
+    (state.cashLedger ?? [])
+      .filter((entry) => entry.day <= state.player.day && entry.day >= state.player.day - 6)
+      .map((entry) => entry.day),
+  )];
+  let recentDailyProfit = 0;
+  let recentProfitDays = 0;
+  if (ledgerDays.length > 0) {
+    const operatingProfit = ledgerDays.reduce((sum, day) => {
+      const summary = summarizeLedger((state.cashLedger ?? []).filter((entry) => entry.day === day));
+      const oneOffInvestment =
+        (summary.expenses.sourcing ?? 0) +
+        (summary.expenses.upgrade ?? 0) +
+        (summary.expenses.certificate ?? 0);
+      return sum + summary.netProfit + oneOffInvestment;
+    }, 0);
+    recentProfitDays = ledgerDays.length;
+    recentDailyProfit = round2(operatingProfit / recentProfitDays);
+  } else {
+    const revenueHistory = state.metricsHistory?.revenue ?? [];
+    const expenseHistory = state.metricsHistory?.expense ?? [];
+    recentProfitDays = Math.min(7, revenueHistory.length);
+    const recentRevenue = revenueHistory.slice(-recentProfitDays).reduce((a, b) => a + b, 0);
+    const recentExpense = expenseHistory.slice(-recentProfitDays).reduce((a, b) => a + b, 0);
+    recentDailyProfit = recentProfitDays > 0 ? round2((recentRevenue - recentExpense) / recentProfitDays) : 0;
   }
 
-  const dailyFixedCost = round2(
-    calculateDailyOperatingCost(state.player.shopLevel) +
-      state.employees.reduce((sum, e) => sum + e.salary, 0) / 30,
+  const belowBreakEvenSkus: EndReportMetrics['belowBreakEvenSkus'] = [];
+  const belowRealBreakEvenSkus: EndReportMetrics['belowRealBreakEvenSkus'] = [];
+  const customerServiceCount = state.employees.filter((employee) => employee.role === 'cs').length;
+  const carrierMultiplier = shippingMultiplier({ carrierId: state.carrierId }, state.player.day);
+  for (const item of state.inventory) {
+    const sellingPrice = item.sellingPrice ?? 0;
+    if (item.quantity <= 0 || !(item.isListed ?? false) || sellingPrice <= 0) continue;
+    const product = getProduct(item.productId);
+    if (!product) continue;
+    const economics = computeUnitEconomics({
+      product,
+      region,
+      sellingPrice,
+      unitCost: item.unitCost,
+      customerServiceCount,
+      shippingMultiplier: carrierMultiplier,
+    });
+    const entry = {
+      product,
+      item,
+      price: sellingPrice,
+      breakEven: economics.breakEvenPrice,
+      realBreakEven: economics.realBreakEvenPrice,
+      settledUnitProfit: economics.settledGrossProfit,
+    };
+    if (economics.settledGrossProfit < 0) belowBreakEvenSkus.push(entry);
+    else if (sellingPrice < economics.realBreakEvenPrice) belowRealBreakEvenSkus.push(entry);
+  }
+
+  const dailyFixedCost = calculateDailyFixedCost(
+    state,
+    getActiveRuleMults(state).costMult.operating,
   );
 
   return {
@@ -140,7 +187,10 @@ export function deriveEndMetrics(state: GameState): EndReportMetrics {
     targetNetWorth: state.goal?.netWorth ?? 0,
     inventoryValue: computeInventoryValue(state.inventory),
     inventoryCost: round2(
-      state.inventory.reduce((sum, i) => sum + (getProduct(i.productId)?.cost ?? 0) * i.quantity, 0),
+      state.inventory.reduce(
+        (sum, i) => sum + (i.unitCost ?? getProduct(i.productId)?.cost ?? 0) * i.quantity,
+        0,
+      ),
     ),
     inventoryUnits: state.inventory.reduce((sum, i) => sum + i.quantity, 0),
     pendingReceivable: receivables.totalAmount,
@@ -157,7 +207,11 @@ export function deriveEndMetrics(state: GameState): EndReportMetrics {
     auditRisk: state.tax.auditRisk,
     latePenalty: state.tax.latePenalty ?? 0,
     recentDailyProfit,
+    recentProfitDays,
+    shopLevel: state.player.shopLevel,
+    targetShopLevel: state.goal?.shopLevel ?? 0,
     belowBreakEvenSkus,
+    belowRealBreakEvenSkus,
     dailyFixedCost,
   };
 }
@@ -175,7 +229,7 @@ const RULES: AttributionRule[] = [
   {
     id: 'bankrupt_cashflow',
     severity: 'critical',
-    when: (m, reason) => reason === 'bankrupt' || m.gold < 0,
+    when: (m, reason) => reason === 'bankrupt' || m.gold <= BANKRUPTCY_THRESHOLD,
     build: (m) => ({
       symptom: `现金撑不住了（账上 $${m.gold.toFixed(0)}），店铺停摆。`,
       direct:
@@ -200,10 +254,10 @@ const RULES: AttributionRule[] = [
       symptom: `第 ${m.day} 天到期，净资产 $${m.netWorth.toFixed(0)}，没够到目标 $${m.targetNetWorth.toFixed(0)}。`,
       direct:
         m.recentDailyProfit < 0
-          ? `最近 7 天平均每天在亏 $${Math.abs(m.recentDailyProfit).toFixed(0)}，越做越少。`
+          ? `最近 ${m.recentProfitDays} 天日均经营亏损 $${Math.abs(m.recentDailyProfit).toFixed(0)}，越做越少。`
           : m.recentDailyProfit > 0
-            ? `最近 7 天平均每天只赚 $${m.recentDailyProfit.toFixed(0)}，按这个速度追不上目标。`
-            : '最近 7 天的营收与支出都几乎为 0——生意根本没跑起来，谈不上增长。',
+            ? `最近 ${m.recentProfitDays} 天日均经营利润 $${m.recentDailyProfit.toFixed(0)}，按这个速度追不上目标。`
+            : '近期经营收支都几乎为 0——生意根本没跑起来，谈不上增长。',
       root:
         m.belowBreakEvenSkus.length > 0
           ? '毛利太薄：有商品卖价低于保本价，单量再多也填不平成本。'
@@ -214,7 +268,7 @@ const RULES: AttributionRule[] = [
           : '增加曝光：达人带货 / 投流，比单纯等自然流量更快',
         '盯住「日盈亏平衡单量」：每天卖不到这个数就是在亏固定成本',
       ],
-      evidence: `净资产 $${m.netWorth.toFixed(0)} / 目标 $${m.targetNetWorth.toFixed(0)} · 近 7 天日均利润 $${m.recentDailyProfit.toFixed(0)} · 低于保本价 SKU ${m.belowBreakEvenSkus.length} 个`,
+      evidence: `净资产 $${m.netWorth.toFixed(0)} / 目标 $${m.targetNetWorth.toFixed(0)} · 近 ${m.recentProfitDays} 天日均经营利润 $${m.recentDailyProfit.toFixed(0)}（不含采购/升级/办证） · 结算亏损 SKU ${m.belowBreakEvenSkus.length} 个`,
     }),
   },
 
@@ -227,10 +281,10 @@ const RULES: AttributionRule[] = [
       symptom: `如果今天结束：第 ${m.day} 天净资产 $${m.netWorth.toFixed(0)}，距离 Day ${m.goalDay} 的目标还差 $${(m.targetNetWorth - m.netWorth).toFixed(0)}。`,
       direct:
         m.recentDailyProfit < 0
-          ? `最近 7 天平均每天在亏 $${Math.abs(m.recentDailyProfit).toFixed(0)}，需要先止血。`
+          ? `最近 ${m.recentProfitDays} 天日均经营亏损 $${Math.abs(m.recentDailyProfit).toFixed(0)}，需要先止血。`
           : m.recentDailyProfit > 0
-            ? `最近 7 天平均每天赚 $${m.recentDailyProfit.toFixed(0)}，按当前速度继续推进。`
-            : '最近 7 天营收与支出都几乎为 0，经营还没有形成稳定循环。',
+            ? `最近 ${m.recentProfitDays} 天日均经营利润 $${m.recentDailyProfit.toFixed(0)}，按当前速度继续推进。`
+            : '近期经营收支都几乎为 0，经营还没有形成稳定循环。',
       root:
         m.belowBreakEvenSkus.length > 0
           ? '扩张前仍有低于保本价的商品，先修正毛利再追求单量。'
@@ -240,10 +294,10 @@ const RULES: AttributionRule[] = [
           ? '先修正低于保本价的 SKU，避免越卖越亏'
           : '保持发货节奏，并在看板跟踪在途应收与预计到账日',
         m.recentDailyProfit < 0
-          ? '优先减少固定成本与无效营销，让最近 7 天日均利润转正'
+          ? '优先减少固定成本与无效营销，让近期日均经营利润转正'
           : '用「单位经济卡」确认每单有正毛利，再扩大流量',
       ],
-      evidence: `当前净资产 $${m.netWorth.toFixed(0)} / Day ${m.goalDay} 目标 $${m.targetNetWorth.toFixed(0)} · 还差 $${(m.targetNetWorth - m.netWorth).toFixed(0)} · 近 7 天日均利润 $${m.recentDailyProfit.toFixed(0)}`,
+      evidence: `当前净资产 $${m.netWorth.toFixed(0)} / Day ${m.goalDay} 目标 $${m.targetNetWorth.toFixed(0)} · 还差 $${(m.targetNetWorth - m.netWorth).toFixed(0)} · 近 ${m.recentProfitDays} 天日均经营利润 $${m.recentDailyProfit.toFixed(0)}`,
     }),
   },
 
@@ -315,7 +369,7 @@ const RULES: AttributionRule[] = [
     }),
   },
 
-  // ⑦ 定价低于保本价：成本认知缺失
+  // ⑦ 定价低于结算保本价：这才是游戏里确实会亏的部分
   {
     id: 'below_breakeven',
     severity: 'critical',
@@ -323,14 +377,33 @@ const RULES: AttributionRule[] = [
     build: (m) => {
       const worst = m.belowBreakEvenSkus[0];
       return {
-        symptom: `${m.belowBreakEvenSkus.length} 个在售商品的售价低于真实保本价。`,
-        direct: `${worst.product.name} 卖 $${worst.price.toFixed(2)}，真实保本价 $${worst.realBreakEven.toFixed(2)}（结算口径 $${worst.breakEven.toFixed(2)}），每卖一件至少亏 $${(worst.realBreakEven - worst.price).toFixed(2)}。`,
-        root: '成本认知缺失——只看了采购价，没把佣金、运费、头程、退货摊销算进去。',
+        symptom: `${m.belowBreakEvenSkus.length} 个在售商品按结算口径会亏损。`,
+        direct: `${worst.product.name} 卖 $${worst.price.toFixed(2)}，结算保本价 $${worst.breakEven.toFixed(2)}，每卖一件约亏 $${Math.abs(worst.settledUnitProfit).toFixed(2)}。`,
+        root: '成本认知缺失——只看采购价，没把佣金、运费、退款摊销和达人佣金算进去。',
         suggestions: [
           '定价前先看保本价（「算账」面板），别用采购价 × 2 拍脑袋',
-          '实在要低价冲量，也要先确认"单件毛利 > 0"，否则冲得越多亏得越快',
+          '实在要低价冲量，也要先确认"结算口径单件贡献 > 0"，否则冲得越多亏得越快',
         ],
-        evidence: `共 ${m.belowBreakEvenSkus.length} 个 SKU 低于真实保本价，最差差价 $${(worst.realBreakEven - worst.price).toFixed(2)}`,
+        evidence: `共 ${m.belowBreakEvenSkus.length} 个 SKU 结算亏损，最差单件贡献 $${worst.settledUnitProfit.toFixed(2)}`,
+      };
+    },
+  },
+
+  {
+    id: 'below_real_margin',
+    severity: 'warning',
+    when: (m) => m.belowRealBreakEvenSkus.length > 0,
+    build: (m) => {
+      const worst = m.belowRealBreakEvenSkus[0];
+      return {
+        symptom: `${m.belowRealBreakEvenSkus.length} 个在售商品低于现实全成本保本价，但游戏结算尚未亏损。`,
+        direct: `${worst.product.name} 卖 $${worst.price.toFixed(2)}，现实保本价约 $${worst.realBreakEven.toFixed(2)}；缺口来自尚未进结算的头程与支付费估算。`,
+        root: '游戏沙盘为了节奏简化了部分成本；若照搬到现实经营，需要额外留出利润缓冲。',
+        suggestions: [
+          '默认沙盘里以「结算保本价」判断是否亏损，以「现实保本价」判断抗风险能力',
+          '准备进入真实经营时，把头程、支付通道费与退货损失补进预算',
+        ],
+        evidence: `现实保本价约 $${worst.realBreakEven.toFixed(2)} · 当前售价 $${worst.price.toFixed(2)} · 结算单件贡献 $${worst.settledUnitProfit.toFixed(2)}`,
       };
     },
   },
@@ -348,15 +421,53 @@ const RULES: AttributionRule[] = [
         '促销清仓回笼现金（比压着更划算），再把钱换到动销的品上',
         '下次按"动销天数"下单，而不是按"单价便宜"下单',
       ],
-      evidence: `库存 ${m.inventoryUnits} 件 · 库存成本 $${m.inventoryCost.toFixed(0)} · 近 7 天日均利润 $${m.recentDailyProfit.toFixed(0)}`,
+      evidence: `库存 ${m.inventoryUnits} 件 · 库存成本 $${m.inventoryCost.toFixed(0)} · 近 ${m.recentProfitDays} 天日均经营利润 $${m.recentDailyProfit.toFixed(0)}`,
     }),
   },
 ];
+
+/** 通关要求等级与净资产同时达标，因此用两者完成率的较低值评级。 */
+function gradeEndReport(
+  metrics: EndReportMetrics,
+  reason: EndReason,
+): { grade?: EndReportGrade; gradeLabel?: string } {
+  if (reason === 'preview') return {};
+  if (reason === 'bankrupt') return { grade: 'F', gradeLabel: '资金链断裂' };
+
+  const netWorthRatio = metrics.targetNetWorth > 0
+    ? Math.max(0, metrics.netWorth) / metrics.targetNetWorth
+    : 1;
+  const levelRatio = metrics.targetShopLevel > 0
+    ? metrics.shopLevel / metrics.targetShopLevel
+    : 1;
+  const completion = Math.min(netWorthRatio, levelRatio);
+  const grade: EndReportGrade = completion >= 1.15
+    ? 'S'
+    : completion >= 1
+      ? 'A'
+      : completion >= 0.85
+        ? 'B'
+        : completion >= 0.6
+          ? 'C'
+          : completion >= 0.3
+            ? 'D'
+            : 'F';
+  const gradeLabels: Record<EndReportGrade, string> = {
+    S: '超额达成',
+    A: '目标达成',
+    B: '接近目标',
+    C: '仍有差距',
+    D: '差距较大',
+    F: '经营失利',
+  };
+  return { grade, gradeLabel: gradeLabels[grade] };
+}
 
 /** 生成归因报告 */
 export function buildEndReport(state: GameState, reason?: EndReason): EndReport {
   const resolvedReason: EndReason = reason ?? state.endReason ?? 'preview';
   const metrics = deriveEndMetrics(state);
+  const rating = gradeEndReport(metrics, resolvedReason);
 
   const attributions: Attribution[] = RULES.filter((rule) => rule.when(metrics, resolvedReason))
     .sort((a, b) => (a.severity === b.severity ? 0 : a.severity === 'critical' ? -1 : 1))
@@ -369,13 +480,33 @@ export function buildEndReport(state: GameState, reason?: EndReason): EndReport 
 
   return {
     reason: resolvedReason,
+    ...rating,
     headline,
     summary: [
+      ...(rating.grade
+        ? [{
+            label: '终局评价',
+            value: `${rating.grade} · ${rating.gradeLabel}`,
+            tone: (rating.grade === 'S' || rating.grade === 'A' ? 'good' : rating.grade === 'F' ? 'bad' : 'neutral') as 'good' | 'bad' | 'neutral',
+          }]
+        : []),
       { label: '经营天数', value: `${metrics.day} 天`, tone: 'neutral' },
       {
         label: '净资产',
         value: `$${metrics.netWorth.toFixed(0)}`,
         tone: metrics.targetNetWorth > 0 && metrics.netWorth >= metrics.targetNetWorth ? 'good' : 'neutral',
+      },
+      {
+        label: '店铺等级',
+        value: metrics.targetShopLevel > 0
+          ? `Lv.${metrics.shopLevel} / ${metrics.targetShopLevel}`
+          : `Lv.${metrics.shopLevel}`,
+        tone: metrics.targetShopLevel > 0 && metrics.shopLevel >= metrics.targetShopLevel ? 'good' : 'neutral',
+      },
+      {
+        label: '近期日均经营利润',
+        value: `${metrics.recentDailyProfit >= 0 ? '+' : '-'}$${Math.abs(metrics.recentDailyProfit).toFixed(0)}`,
+        tone: metrics.recentDailyProfit >= 0 ? 'good' : 'bad',
       },
       { label: '累计罚款', value: `$${metrics.totalFines.toFixed(0)}`, tone: metrics.totalFines > 0 ? 'bad' : 'good' },
       {
