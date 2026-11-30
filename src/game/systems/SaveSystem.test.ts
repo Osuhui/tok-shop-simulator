@@ -106,6 +106,21 @@ describe('SaveSystem.migrateState', () => {
     expect(migrated.player.day).toBe(42);
   });
 
+  it('旧指标窗口没有日期时，按当前游戏日补齐真实日期', () => {
+    const raw = legacySave();
+    raw.metricsHistory = {
+      netWorth: [500, 480, 460],
+      revenue: [100, 200, 300],
+      expense: [120, 180, 240],
+      orders: [1, 2, 3],
+    };
+
+    const migrated = migrateState(raw);
+
+    expect(migrated.metricsHistory?.days).toEqual([40, 41, 42]);
+    expect(raw.metricsHistory.days).toBeUndefined();
+  });
+
   it('旧存档中的极端售价会被重置为建议价，避免污染净资产', () => {
     const raw = legacySave();
     raw.inventory[0].sellingPrice = 1_000_000;

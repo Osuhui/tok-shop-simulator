@@ -17,6 +17,7 @@ const PROMO: { type: CampaignType; label: string; icon: string; desc: string }[]
 export const MarketingPanel: React.FC<Props> = ({ onClose }) => {
   const player = useGameStore(s => s.player);
   const campaigns = useGameStore(s => s.campaigns);
+  const inventory = useGameStore(s => s.inventory);
   const gamePhase = useGameStore(s => s.gamePhase);
   const startCampaign = useGameStore(s => s.startCampaign);
   const [spend, setSpend] = useState<Record<string, number>>({ ads: 100, social: 50, seo: 200 });
@@ -28,11 +29,16 @@ export const MarketingPanel: React.FC<Props> = ({ onClose }) => {
   };
 
   // 计算预估效果
-  const getState = useGameStore.getState;
   const getEstimation = (type: CampaignType) => {
-    const state = getState();
-    return getCampaignEstimation(state, type, spend[type] ?? MIN_SPEND[type]);
+    return getCampaignEstimation({ inventory }, type, spend[type] ?? MIN_SPEND[type]);
   };
+
+  const ongoingCampaigns = campaigns.filter(c =>
+    c.monthly || (c.endedDay === undefined && player.day <= c.startedDay + c.durationDays)
+  );
+  const completedCampaigns = campaigns
+    .filter(c => !c.monthly && (c.endedDay !== undefined || player.day > c.startedDay + c.durationDays))
+    .sort((a, b) => (b.endedDay ?? b.startedDay + b.durationDays) - (a.endedDay ?? a.startedDay + a.durationDays));
 
   return (
     <Panel title="📣 营销中心" onClose={onClose}>
@@ -45,28 +51,38 @@ export const MarketingPanel: React.FC<Props> = ({ onClose }) => {
             <div className="flex items-center justify-between mb-2">
               <p className="text-sm font-medium text-slate-200">{icon} {label}</p>
               <span className="text-[11px] text-slate-500">
-                {DURATION[type] >= 999 ? '月度订阅' : `持续 ${DURATION[type]} 天`} · 最低 ${MIN_SPEND[type]}
+                {DURATION[type] >= 999 ? '月度订阅 · 明日起提升自然流量' : `明日起持续 ${DURATION[type]} 天`} · 最低 ${MIN_SPEND[type]}
               </span>
             </div>
             <p className="text-xs text-slate-500 mb-2">{desc}</p>
 
             {/* 预估效果 */}
-            <div className="grid grid-cols-3 gap-2 mb-3 p-2 bg-slate-900/50 rounded">
-              <div className="text-center">
-                <div className="text-sm font-bold text-cyan-400">{est.estimatedOrders}</div>
-                <div className="text-[10px] text-slate-500">预计订单</div>
+            {type === 'seo' ? (
+              <div className="mb-3 p-2 bg-slate-900/50 rounded text-center text-xs text-cyan-300">
+                自然流量 +20% · 每 30 天自动续费
               </div>
-              <div className="text-center">
-                <div className="text-sm font-bold text-emerald-400">{formatGold(est.estimatedRevenue)}</div>
-                <div className="text-[10px] text-slate-500">预计营收</div>
-              </div>
-              <div className="text-center">
-                <div className={`text-sm font-bold ${est.roi >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                  {est.roi >= 0 ? '+' : ''}{Math.round(est.roi * 100)}%
+            ) : (
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-3 p-2 bg-slate-900/50 rounded">
+                <div className="text-center">
+                  <div className="text-sm font-bold text-cyan-400">{est.estimatedOrders}</div>
+                  <div className="text-[10px] text-slate-500">预计订单</div>
                 </div>
-                <div className="text-[10px] text-slate-500">ROI</div>
+                <div className="text-center">
+                  <div className="text-sm font-bold text-cyan-400">{est.estimatedUnits}</div>
+                  <div className="text-[10px] text-slate-500">预计件数</div>
+                </div>
+                <div className="text-center">
+                  <div className="text-sm font-bold text-emerald-400">{formatGold(est.estimatedRevenue)}</div>
+                  <div className="text-[10px] text-slate-500">预计下单额</div>
+                </div>
+                <div className="text-center">
+                  <div className={`text-sm font-bold ${est.roi >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                    {est.roi >= 0 ? '+' : ''}{Math.round(est.roi * 100)}%
+                  </div>
+                  <div className="text-[10px] text-slate-500">投入产出比</div>
+                </div>
               </div>
-            </div>
+            )}
 
             <div className="flex items-center gap-2">
               <span className="text-xs text-slate-400">投入 $</span>
@@ -92,12 +108,13 @@ export const MarketingPanel: React.FC<Props> = ({ onClose }) => {
       </div>
 
       <h4 className="text-sm text-slate-400 mb-3">📋 进行中的活动</h4>
-      {campaigns.length === 0 ? (
+      {ongoingCampaigns.length === 0 ? (
         <p className="text-xs text-slate-500 text-center py-4">暂无进行中的营销活动。</p>
       ) : (
         <div className="space-y-2">
-          {campaigns.map(c => {
-            const remaining = DURATION[c.type] >= 999 ? null : Math.max(0, c.durationDays - (player.day - c.startedDay));
+          {ongoingCampaigns.map(c => {
+            const elapsed = c.monthly ? 0 : Math.min(c.durationDays, Math.max(0, player.day - c.startedDay));
+            const remaining = c.durationDays - elapsed;
             return (
               <div key={c.id} className="flex items-center justify-between p-3 rounded-lg bg-slate-900/50">
                 <div>
@@ -105,9 +122,19 @@ export const MarketingPanel: React.FC<Props> = ({ onClose }) => {
                     {c.type === 'ads' ? '📣 投流广告' : c.type === 'social' ? '📱 社媒推广' : '🔍 SEO 优化'}
                   </p>
                   <p className="text-[11px] text-slate-500 mt-0.5">投入 {formatGold(c.spend)}</p>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    {c.monthly
+                      ? '自然流量 +20% · 月度订阅'
+                      : `Day ${c.startedDay + 1}–${c.startedDay + c.durationDays} · 已生效 ${elapsed}/${c.durationDays} 天`}
+                  </p>
+                  {c.type !== 'seo' && (
+                    <p className="text-[11px] text-cyan-400 mt-0.5">
+                      实际 {c.generatedOrders ?? 0} 单 / {c.generatedUnits ?? 0} 件 · 下单额 {formatGold(c.generatedRevenue ?? 0)}
+                    </p>
+                  )}
                 </div>
                 <span className="text-xs text-cyan-400">
-                  {remaining === null ? '月度订阅中' : `剩 ${remaining} 天`}
+                  {c.monthly ? '月度订阅中' : `剩 ${remaining} 天`}
                 </span>
               </div>
             );
@@ -115,7 +142,25 @@ export const MarketingPanel: React.FC<Props> = ({ onClose }) => {
         </div>
       )}
 
-      <p className="text-xs text-slate-500 mt-4">💡 SEO 为月度订阅，每月自动扣费并持续带来自然流量；活动期内投流/社媒会额外生成订单。</p>
+      {completedCampaigns.length > 0 && (
+        <div className="mt-4">
+          <h4 className="text-sm text-slate-400 mb-2">最近结束的活动</h4>
+          <div className="space-y-2">
+            {completedCampaigns.map(c => (
+              <div key={c.id} className="p-3 rounded-lg bg-slate-900/30 text-xs text-slate-400">
+                <p className="text-slate-300">
+                  {c.type === 'ads' ? '📣 投流广告' : '📱 社媒推广'} · Day {c.startedDay + 1}–{c.endedDay ?? c.startedDay + c.durationDays}
+                </p>
+                <p className="mt-1 text-cyan-400">
+                  实际 {c.generatedOrders ?? 0} 单 / {c.generatedUnits ?? 0} 件 · 下单额 {formatGold(c.generatedRevenue ?? 0)}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <p className="text-xs text-slate-500 mt-4">💡 活动启动后的下一个日结开始生效。广告每天 1 单，投放额每增加 $100 该订单多 1 件；社媒隔日生效。SEO 每月自动扣费并提升自然流量。</p>
 
       {status && (
         <div className={`mt-3 p-3 rounded-lg text-sm ${status.ok ? 'bg-emerald-600/20 text-emerald-300' : 'bg-red-600/20 text-red-300'}`}>

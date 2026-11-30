@@ -33,19 +33,17 @@ describe('App 冒烟', () => {
     render(<App />);
 
     expect(await screen.findByText(/每日看板/)).toBeTruthy();
-    expect(screen.getByText(/当前资金/)).toBeTruthy();
+    expect(screen.getByLabelText('当前资金')).toBeTruthy();
     expect(await screen.findByTestId('scene-mock')).toBeTruthy();
   });
 
-  it('看板顶部有流程地图入口，能点开流程地图（P0-1）', async () => {
+  it('看板顶部有主线任务，能点开完整流程地图', async () => {
     useGameStore.getState().initNewGame({ identityId: 'entrepreneur', difficultyId: 'easy', region: 'SEA' });
     render(<App />);
 
-    // 入口卡：看板顶部
-    expect(await screen.findByText(/开店流程地图/)).toBeTruthy();
-    fireEvent.click(screen.getByText(/打开流程地图/));
+    expect(await screen.findByText(/主线任务/)).toBeTruthy();
+    fireEvent.click(screen.getByText(/查看 14 步路线/));
 
-    // 面板（按需加载）打开后应看到进度与步骤
     expect(await screen.findByText(/流程完成度/)).toBeTruthy();
   });
 
@@ -53,11 +51,13 @@ describe('App 冒烟', () => {
     useGameStore.getState().initNewGame({ identityId: 'entrepreneur', difficultyId: 'easy', region: 'SEA' });
     render(<App />);
 
+    fireEvent.click(await screen.findByLabelText('更多功能'));
     fireEvent.click(await screen.findByLabelText('算账'));
     expect(await screen.findByText(/单位经济卡|仓库里还没有商品/)).toBeTruthy();
     cleanup();
 
     render(<App />);
+    fireEvent.click(await screen.findByLabelText('更多功能'));
     fireEvent.click(await screen.findByLabelText('流程'));
     expect(await screen.findByText(/开店流程地图/)).toBeTruthy();
   });
@@ -87,18 +87,19 @@ describe('App 冒烟', () => {
     expect(screen.getByText('Day 6')).toBeInTheDocument();
   });
 
-  it('首启顺序：引导与声明都看过之后，自动打开一次流程地图（且只自动开一次）', async () => {
+  it('首启顺序：引导与声明都看过之后，展示主线任务而不自动弹流程地图', async () => {
     useUIStore.setState({ onboardingSeen: true, sandboxDisclaimerSeen: true, flowIntroSeen: false });
     useGameStore.getState().initNewGame({ identityId: 'entrepreneur', difficultyId: 'easy', region: 'SEA' });
     render(<App />);
 
-    expect(await screen.findByText(/流程完成度/)).toBeTruthy();
+    expect(await screen.findByText(/主线任务/)).toBeTruthy();
+    expect(screen.queryByText(/流程完成度/)).toBeNull();
     expect(useUIStore.getState().flowIntroSeen).toBe(true);
 
-    // 关掉后再渲染，不应该又被顶开
     cleanup();
-    useGameStore.setState({ activePanel: null });
+    useGameStore.setState({ activePanel: 'dashboard' });
     render(<App />);
+    expect(await screen.findByText(/主线任务/)).toBeTruthy();
     expect(screen.queryByText(/流程完成度/)).toBeNull();
   });
 });

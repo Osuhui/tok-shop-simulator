@@ -7,6 +7,7 @@ import { isShopOpen, getMissingCerts } from '../../game/systems/OpeningSystem';
 import { CERT_DEFINITION_MAP } from '../../game/data/certificates';
 import { getProduct } from '../../game/data/products';
 import { getSellingPriceRange, isValidSellingPrice } from '../../game/engine/formulas';
+import { getPromotionBoost } from '../../game/systems/FinanceSystem';
 import type { InventoryItem } from '../../game/types';
 
 interface Props { onClose: () => void }
@@ -284,7 +285,7 @@ const PromotionSection: React.FC<{ listedItems: InventoryItem[] }> = ({ listedIt
   const [duration, setDuration] = useState<number>(7);
 
   const activePromos = promotions.filter(
-    p => currentDay >= p.startedDay && currentDay < p.startedDay + p.durationDays
+    p => currentDay >= p.startedDay && currentDay <= p.startedDay + p.durationDays
   );
 
   const handleStartPromo = (productId: string, warehouseType: 'self' | 'overseas') => {
@@ -313,13 +314,15 @@ const PromotionSection: React.FC<{ listedItems: InventoryItem[] }> = ({ listedIt
           {activePromos.map(promo => {
             const product = getProduct(promo.productId);
             const daysLeft = promo.startedDay + promo.durationDays - currentDay;
+            const elapsed = Math.max(0, currentDay - promo.startedDay);
             return (
               <div key={promo.id} className="flex items-center justify-between p-2 rounded bg-orange-900/20 border border-orange-800">
                 <div>
                   <p className="text-sm text-orange-200 font-medium">{product?.name ?? promo.productId}</p>
                   <p className="text-xs text-slate-400">
-                    {promo.discountPercent}% 折扣 · 剩余 {daysLeft} 天 · 每日费用 ${promo.costPerDay}
+                    {promo.discountPercent}% 折扣 · Day {promo.startedDay + 1}–{promo.startedDay + promo.durationDays} · {elapsed === 0 ? '明日起生效' : `已生效 ${elapsed} 天`} · 剩 {daysLeft} 天
                   </p>
+                  <p className="text-[11px] text-slate-500">每日费用 ${promo.costPerDay} · 实际额外 {promo.generatedOrders ?? 0} 单</p>
                 </div>
                 <Button
                   size="sm"
@@ -410,7 +413,7 @@ const PromotionSection: React.FC<{ listedItems: InventoryItem[] }> = ({ listedIt
               启动促销
             </Button>
             <p className="text-[11px] text-slate-500">
-              💡 促销期间商品售价降低，但成交量会提升。平台收取每日推广费。
+              💡 明日起生效。每笔自然成交预计额外增加 {getPromotionBoost(discount).toFixed(2)} 单（按概率触发），平台收取每日推广费。
             </p>
           </div>
         )}

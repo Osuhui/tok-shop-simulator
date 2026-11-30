@@ -29,48 +29,35 @@ export const MIN_SPEND: Record<CampaignType, number> = {
 
 export interface CampaignEstimation {
   estimatedOrders: number;
+  estimatedUnits: number;
   estimatedRevenue: number;
   roi: number;
 }
 
-/** 预估营销活动的效果（订单数、营收、ROI） */
+/** 预估营销活动的效果；一件营销订单可包含多件商品。 */
 export function getCampaignEstimation(
-  state: GameState,
+  state: Pick<GameState, 'inventory'>,
   type: CampaignType,
   spend: number,
 ): CampaignEstimation {
-  const duration = DURATION[type];
-  // 基础订单 = 1 + 每$100投放增加1单
-  const baseOrders = 1;
-  const bonusOrders = Math.floor(spend / 100);
-  const ordersPerDay = baseOrders + bonusOrders;
-
-  // 活动期总订单（ads持续全部天数，social隔日生效）
-  let totalOrders: number;
-  if (type === 'ads') {
-    totalOrders = ordersPerDay * duration;
-  } else if (type === 'social') {
-    totalOrders = ordersPerDay * Math.ceil(duration / 2);
-  } else {
-    // SEO: 按月计算，首月订单数
-    totalOrders = ordersPerDay * 30;
+  if (type === 'seo') {
+    return { estimatedOrders: 0, estimatedUnits: 0, estimatedRevenue: 0, roi: 0 };
   }
 
-  // 预估营收：使用库存商品的平均售价
-  const listedProducts = state.inventory.filter(i => (i.isListed ?? false) && i.quantity > 0);
-  const avgPrice = listedProducts.length > 0
-    ? listedProducts.reduce((sum, it) => {
-        const product = getProduct(it.productId);
-        const price = it.sellingPrice ?? product?.basePrice ?? 10;
-        return sum + price;
-      }, 0) / listedProducts.length
-    : 15; // 默认估价
+  const duration = DURATION[type];
+  const effectDays = type === 'ads' ? duration : Math.ceil(duration / 2);
+  const unitsPerDay = 1 + Math.floor(spend / 100);
+  const firstListed = state.inventory.find(i => (i.isListed ?? false) && i.quantity > 0);
+  const unitPrice = firstListed ? (getProduct(firstListed.productId)?.basePrice ?? 10) : 15;
 
-  const estimatedRevenue = Math.round(totalOrders * avgPrice);
+  const estimatedOrders = effectDays;
+  const estimatedUnits = effectDays * unitsPerDay;
+  const estimatedRevenue = Math.round(estimatedUnits * unitPrice);
   const roi = spend > 0 ? (estimatedRevenue - spend) / spend : 0;
 
   return {
-    estimatedOrders: totalOrders,
+    estimatedOrders,
+    estimatedUnits,
     estimatedRevenue,
     roi: Math.round(roi * 100) / 100,
   };
@@ -157,18 +144,24 @@ function makeCampaignOrder(
 export const marketingProcessor: DayProcessor = (ctx) => {
   let state = ctx.state;
   const generatedOrders: Order[] = [];
+  const results = new Map<string, { orders: number; units: number; revenue: number }>();
   const availableStock = buildAvailableStock(state, ctx.newOrders);
 
   for (const cmp of state.campaigns) {
-    const active = ctx.day - cmp.startedDay < cmp.durationDays;
+    const active = ctx.day > cmp.startedDay && ctx.day <= cmp.startedDay + cmp.durationDays;
     if (!active) continue;
-    if (cmp.type === 'ads') {
-      const o = makeCampaignOrder(state, ctx.day, cmp, availableStock);
-      if (o) generatedOrders.push(o);
-    } else if (cmp.type === 'social' && ctx.day % 2 === 0) {
-      const o = makeCampaignOrder(state, ctx.day, cmp, availableStock);
-      if (o) generatedOrders.push(o);
-    }
+    const shouldGenerate = cmp.type === 'ads'
+      || (cmp.type === 'social' && (ctx.day - cmp.startedDay - 1) % 2 === 0);
+    if (!shouldGenerate) continue;
+
+    const order = makeCampaignOrder(state, ctx.day, cmp, availableStock);
+    if (!order) continue;
+    generatedOrders.push(order);
+    const result = results.get(cmp.id) ?? { orders: 0, units: 0, revenue: 0 };
+    result.orders += 1;
+    result.units += order.quantity;
+    result.revenue = round2(result.revenue + order.totalAmount);
+    results.set(cmp.id, result);
   }
 
   // 月度订阅扣费（仅 SEO 这类 monthly 活动）
@@ -179,13 +172,24 @@ export const marketingProcessor: DayProcessor = (ctx) => {
     }
   }
 
-  // 过期活动清理
-  const campaigns = state.campaigns.filter((c) => c.monthly || ctx.day - c.startedDay < c.durationDays);
+  const trackedCampaigns = state.campaigns.map((campaign) => {
+    const result = results.get(campaign.id);
+    const ended = !campaign.monthly && ctx.day > campaign.startedDay + campaign.durationDays;
+    return {
+      ...campaign,
+      generatedOrders: (campaign.generatedOrders ?? 0) + (result?.orders ?? 0),
+      generatedUnits: (campaign.generatedUnits ?? 0) + (result?.units ?? 0),
+      generatedRevenue: round2((campaign.generatedRevenue ?? 0) + (result?.revenue ?? 0)),
+      endedDay: ended ? campaign.startedDay + campaign.durationDays : campaign.endedDay,
+    };
+  });
+  const ongoing = trackedCampaigns.filter((campaign) => campaign.monthly || campaign.endedDay === undefined);
+  const completed = trackedCampaigns
+    .filter((campaign) => campaign.endedDay !== undefined)
+    .sort((a, b) => (a.endedDay ?? 0) - (b.endedDay ?? 0))
+    .slice(-5);
+  const campaigns = [...ongoing, ...completed];
   const orders = generatedOrders.length > 0 ? [...state.orders, ...generatedOrders] : state.orders;
-
-  if (orders === state.orders && campaigns === state.campaigns) {
-    return { ...ctx, state };
-  }
 
   return {
     ...ctx,

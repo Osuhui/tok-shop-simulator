@@ -50,7 +50,7 @@ import { FxLayer } from '../fx/FxLayer';
 import { storage } from '../../utils/storage';
 import type { GameSettings } from '../../utils/storage';
 import { audioManager } from '../../utils/audio';
-import { deriveFlow } from '../../game/systems/FlowMap';
+import { deriveMainQuest } from '../../game/systems/MainQuest';
 import { canUpgrade, getUpgradeRequirement } from '../../game/systems/ShopSystem';
 import { analyzeStock } from '../../game/systems/StockAlert';
 import type { Notification } from '../../game/types';
@@ -71,6 +71,7 @@ export const GameScreen: React.FC = () => {
   const setFlowIntroSeen = useUIStore(s => s.setFlowIntroSeen);
   const notifications = useGameStore(s => s.notifications);
   const markNotificationRead = useGameStore(s => s.markNotificationRead);
+  const activeEvent = useGameStore(s => s.activeEvent);
 
   // 音频设置：本地状态 + 持久化 + 实时应用到 AudioManager
   const [settings, setSettings] = useState<GameSettings>(storage.getSettings());
@@ -83,16 +84,14 @@ export const GameScreen: React.FC = () => {
   useEffect(() => { audioManager.configure(storage.getSettings()); }, []);
 
   // 启动游戏循环
-  useGameLoop();
+  useGameLoop(gamePhase === 'playing' && onboardingSeen && sandboxDisclaimerSeen && !activeEvent);
 
-  // 首启体验（P0-1）：新手引导 → 沙盘声明 → 自动打开一次流程地图，之后只从看板/导航进。
-  // 顺序刻意放在两个弹窗之后，避免"三个浮层同时出现"打断新手。
+  // 首启只标记流程介绍已看过；当前目标直接展示在看板主线卡，不再用全屏流程图打断。
   useEffect(() => {
     if (gamePhase !== 'playing') return;
     if (!onboardingSeen || !sandboxDisclaimerSeen || flowIntroSeen) return;
     setFlowIntroSeen();
-    setActivePanel('flow');
-  }, [gamePhase, onboardingSeen, sandboxDisclaimerSeen, flowIntroSeen, setFlowIntroSeen, setActivePanel]);
+  }, [gamePhase, onboardingSeen, sandboxDisclaimerSeen, flowIntroSeen, setFlowIntroSeen]);
 
   const handleClosePanel = useCallback(() => setActivePanel(null), [setActivePanel]);
   const notificationGroups = [
@@ -140,7 +139,7 @@ export const GameScreen: React.FC = () => {
   };
 
   return (
-    <div className="h-screen w-screen overflow-hidden bg-slate-950">
+    <div className="app-backdrop h-screen w-screen overflow-hidden">
       {/* 3D场景层（懒加载，加载完成前显示加载动画） */}
       <Suspense fallback={
         <div className="absolute inset-0 bg-slate-950 flex flex-col items-center justify-center gap-4">
@@ -161,8 +160,8 @@ export const GameScreen: React.FC = () => {
       {/* 面板层 */}
       <AnimatePresence>
         {activePanel && (
-          <div className="absolute inset-0 z-30 flex items-start justify-center pt-16 pb-16 pointer-events-none">
-            <div className="pointer-events-auto w-full max-w-3xl max-h-full overflow-y-auto mx-4">
+          <div className="absolute inset-0 z-30 flex items-start justify-center pb-28 pt-16 pointer-events-none">
+            <div className="pointer-events-auto mx-4 max-h-full w-full max-w-4xl overflow-y-auto pb-2">
               {renderPanel()}
             </div>
           </div>
@@ -170,7 +169,7 @@ export const GameScreen: React.FC = () => {
       </AnimatePresence>
 
       {/* 通知模态 */}
-      <Modal isOpen={showNotifications} onClose={toggleNotifications} title="🔔 通知中心" maxWidth="max-w-md">
+      <Modal isOpen={showNotifications} onClose={toggleNotifications} title="通知中心" maxWidth="max-w-md">
         <div className="space-y-2 max-h-96 overflow-y-auto">
         {notificationGroups.length === 0 ? (
           <p className="text-slate-500 text-sm text-center py-8">暂无通知</p>
@@ -193,7 +192,7 @@ export const GameScreen: React.FC = () => {
       <EventDialog />
 
       {/* 设置模态 */}
-      <Modal isOpen={showSettings} onClose={toggleSettings} title="⚙️ 设置" maxWidth="max-w-sm">
+      <Modal isOpen={showSettings} onClose={toggleSettings} title="设置" maxWidth="max-w-sm">
         <div className="space-y-5">
           {/* 音频 */}
           <div className="space-y-3">
@@ -210,9 +209,9 @@ export const GameScreen: React.FC = () => {
             <p className="text-sm text-slate-400">管理你的游戏存档：保存进度、读取旧档、删除无用槽位。</p>
             <button
               onClick={() => { toggleSettings(); setActivePanel('save'); }}
-              className="w-full bg-purple-600 hover:bg-purple-700 text-white py-2.5 px-3 rounded-lg text-sm font-medium cursor-pointer transition-colors"
+              className="w-full rounded-xl bg-purple-300 px-3 py-2.5 text-sm font-semibold text-lime-950 cursor-pointer transition-colors hover:bg-purple-200"
             >
-              💾 打开存档管理
+              打开存档管理
             </button>
           </div>
 
@@ -245,6 +244,7 @@ const NowDoBanner: React.FC = () => {
   const tax = useGameStore(s => s.tax);
   const reviews = useGameStore(s => s.reviews);
   const storyFlags = useGameStore(s => s.storyFlags);
+  const storyLog = useGameStore(s => s.storyLog);
   const workflowFlags = useGameStore(s => s.workflowFlags);
   const difficultyId = useGameStore(s => s.difficultyId);
   const mainCategory = useGameStore(s => s.mainCategory);
@@ -254,9 +254,9 @@ const NowDoBanner: React.FC = () => {
 
   // 下一步提示统一由流程地图派生（P0-1）：不再在 HUD 里维护第二套启发式规则，
   // 玩家在 HUD 看到的"下一步"和打开流程地图看到的那一步永远是同一步。
-  const summary = useMemo(
+  const quest = useMemo(
     () =>
-      deriveFlow({
+      deriveMainQuest({
         player,
         certificates,
         inventory,
@@ -267,8 +267,9 @@ const NowDoBanner: React.FC = () => {
         mainCategory,
         workflowFlags,
         storyFlags,
+        storyLog,
       }),
-    [player, certificates, inventory, orders, tax, reviews, difficultyId, mainCategory, workflowFlags, storyFlags],
+    [player, certificates, inventory, orders, tax, reviews, difficultyId, mainCategory, workflowFlags, storyFlags, storyLog],
   );
 
   // 紧急运营提示优先级高于流程地图步骤（P0: 玩家容易忽略待发货/补货）
@@ -285,9 +286,9 @@ const NowDoBanner: React.FC = () => {
       return (
         <button
           onClick={() => setActivePanel('logistics')}
-          className="fixed top-[44px] left-1/2 -translate-x-1/2 z-30 bg-rose-600/90 hover:bg-rose-600 text-white text-xs font-medium px-4 py-1.5 rounded-full shadow-lg cursor-pointer transition-colors flex items-center gap-2"
+          className="action-pill action-pill-danger fixed top-[112px] md:top-[60px] left-1/2 -translate-x-1/2 z-30"
         >
-          <span>📦 紧急</span>
+          <span>紧急</span>
           <span className="opacity-90">
             {stock.shippableCount} 个订单可发货
             {stock.blockedCount > 0 && `（另 ${stock.blockedCount} 单缺货待补）`}
@@ -300,9 +301,9 @@ const NowDoBanner: React.FC = () => {
     return (
       <button
         onClick={() => setActivePanel(stock.outOfStock || stock.lowStock ? 'sourcing' : 'logistics')}
-        className="fixed top-[44px] left-1/2 -translate-x-1/2 z-30 bg-red-700/90 hover:bg-red-700 text-white text-xs font-medium px-4 py-1.5 rounded-full shadow-lg cursor-pointer transition-colors flex items-center gap-2"
+        className="action-pill action-pill-danger fixed top-[112px] md:top-[60px] left-1/2 -translate-x-1/2 z-30"
       >
-        <span>🚨 发不出货</span>
+        <span>发不出货</span>
         <span className="opacity-90">
           {stock.blockedCount} 个订单因缺货或超期卡住，{stock.outOfStock || stock.lowStock ? '先去补货' : '去物流查看详情'}
         </span>
@@ -316,9 +317,9 @@ const NowDoBanner: React.FC = () => {
     return (
       <button
         onClick={() => setActivePanel('sourcing')}
-        className="fixed top-[44px] left-1/2 -translate-x-1/2 z-30 bg-amber-600/90 hover:bg-amber-600 text-white text-xs font-medium px-4 py-1.5 rounded-full shadow-lg cursor-pointer transition-colors flex items-center gap-2"
+        className="action-pill action-pill-warning fixed top-[112px] md:top-[60px] left-1/2 -translate-x-1/2 z-30"
       >
-        <span>⚠️ 库存预警</span>
+        <span>库存预警</span>
         <span className="opacity-90">
           仅够 {stock.daysOfStock} 天，补货要 {stock.leadTimeDays} 天到货 — 现在下单才接得上
         </span>
@@ -332,9 +333,9 @@ const NowDoBanner: React.FC = () => {
     return (
       <button
         onClick={() => setActivePanel('sourcing')}
-        className="fixed top-[44px] left-1/2 -translate-x-1/2 z-30 bg-red-600/90 hover:bg-red-600 text-white text-xs font-medium px-4 py-1.5 rounded-full shadow-lg cursor-pointer transition-colors flex items-center gap-2"
+        className="action-pill action-pill-danger fixed top-[112px] md:top-[60px] left-1/2 -translate-x-1/2 z-30"
       >
-        <span>🚨 断货</span>
+        <span>断货</span>
         <span className="opacity-90">库存为零，无法接单！立即补货</span>
         <span className="font-bold">→</span>
       </button>
@@ -347,9 +348,9 @@ const NowDoBanner: React.FC = () => {
     return (
       <button
         onClick={() => setActivePanel('shop')}
-        className="fixed top-[44px] left-1/2 -translate-x-1/2 z-30 bg-emerald-600/90 hover:bg-emerald-600 text-white text-xs font-medium px-4 py-1.5 rounded-full shadow-lg cursor-pointer transition-colors flex items-center gap-2"
+        className="action-pill action-pill-success fixed top-[112px] md:top-[60px] left-1/2 -translate-x-1/2 z-30"
       >
-        <span>🎉 可升级</span>
+        <span>可升级</span>
         <span className="opacity-90">条件已满足，升级到 Lv.{player.shopLevel + 1}！</span>
         <span className="font-bold">→</span>
       </button>
@@ -362,38 +363,23 @@ const NowDoBanner: React.FC = () => {
   if (upcoming && upcoming.triggerDay > currentDay) {
     const daysLeft = upcoming.triggerDay - currentDay;
     return (
-      <div className="fixed top-[44px] left-1/2 -translate-x-1/2 z-30 bg-amber-600/90 text-white text-xs font-medium px-4 py-1.5 rounded-full shadow-lg flex items-center gap-2">
-        <span>⏳ {upcoming.title}</span>
+      <div className="action-pill action-pill-info fixed top-[112px] md:top-[60px] left-1/2 -translate-x-1/2 z-30">
+        <span>{upcoming.title}</span>
         <span className="opacity-90">{upcoming.hint}</span>
         <span className="font-bold">{daysLeft}天后</span>
       </div>
     );
   }
 
-  const next = summary.next;
-
-  if (!next) {
-    return (
-      <button
-        onClick={() => setActivePanel('endReport')}
-        className="fixed top-[44px] left-1/2 -translate-x-1/2 z-30 bg-emerald-600/90 hover:bg-emerald-600 text-white text-xs font-medium px-4 py-1.5 rounded-full shadow-lg cursor-pointer transition-colors flex items-center gap-2"
-      >
-        <span>✅ 14 步已走完</span>
-        <span className="opacity-90">去看归因报告，复盘这一局</span>
-        <span className="font-bold">→</span>
-      </button>
-    );
-  }
-
   return (
     <button
-      onClick={() => setActivePanel(next.step.panel ?? 'flow')}
-      className="fixed top-[44px] left-1/2 -translate-x-1/2 z-30 bg-rose-600/90 hover:bg-rose-600 text-white text-xs font-medium px-4 py-1.5 rounded-full shadow-lg cursor-pointer transition-colors flex items-center gap-2 max-w-[92vw]"
-      title={next.step.why}
+      onClick={() => setActivePanel(quest.panel ?? 'endReport')}
+      className="action-pill action-pill-danger fixed top-[112px] left-1/2 -translate-x-1/2 z-30 max-w-[92vw]"
+      title={quest.reason}
     >
-      <span>👉 第 {next.step.index} 步</span>
-      <span className="opacity-90 truncate">{next.step.title}</span>
-      <span className="font-mono opacity-70 shrink-0">{summary.done}/{summary.total}</span>
+      <span>主线</span>
+      <span className="opacity-90 truncate">{quest.objective}</span>
+      <span className="font-mono opacity-70 shrink-0">{quest.progress.done}/{quest.progress.total}</span>
       <span className="font-bold shrink-0">→</span>
     </button>
   );

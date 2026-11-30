@@ -3,7 +3,7 @@
 // ============================================================
 import type { GameState, Loan, LoanType } from '../types';
 import type { DayProcessor } from '../engine/DayProcessor';
-import { addCash } from '../engine/cash';
+import { addCash, round2 } from '../engine/cash';
 import { gracePeriodDays, penaltyMultiplier } from './OpeningSystem';
 
 interface LoanProduct {
@@ -94,28 +94,51 @@ export function repayLoan(state: GameState, loanId: string): { state: GameState;
   };
 }
 
-/** 每日检查：逾期贷款产生罚息并扣健康分（罚息封顶为本金 150%，到顶后冻结，避免复利死亡螺旋）。
+export const MAX_LOAN_HEALTH_PENALTY = 1.5;
+export const DAILY_LOAN_HEALTH_PENALTY = 0.3;
+
+type LoanState = Pick<GameState, 'loans' | 'difficultyId'>;
+
+export function getOverdueLoans(state: LoanState, day: number): Loan[] {
+  const grace = gracePeriodDays(state);
+  return state.loans.filter((loan) => day > loan.dueDay + grace);
+}
+
+export function getLoanOverdueDays(state: LoanState, loan: Loan, day: number): number {
+  return Math.max(0, day - loan.dueDay - gracePeriodDays(state));
+}
+
+export function getRemainingLoanHealthPenalty(loan: Loan): number {
+  return round2(Math.max(0, MAX_LOAN_HEALTH_PENALTY - (loan.healthPenalty ?? 0)));
+}
+
+/** 每日检查：逾期贷款产生罚息并扣健康分；两项惩罚分别封顶，避免长期锁死。
  *  难度接线：宽限期 gracePeriodDays 内不算逾期；日罚息 = 本金 3% × penaltyMultiplier。 */
 export const loanProcessor: DayProcessor = (ctx) => {
-  const grace = gracePeriodDays(ctx.state);
   const penaltyMult = penaltyMultiplier(ctx.state);
-  const overdue = ctx.state.loans.filter((l) => ctx.day > l.dueDay + grace);
+  const overdue = getOverdueLoans(ctx.state, ctx.day);
   if (overdue.length === 0) return ctx;
   let state = ctx.state;
   for (const loan of overdue) {
     const cap = Math.round(loan.principal * 1.5);
     const penalty =
       loan.repayAmount >= cap
-        ? 0 // 已到封顶：债务冻结，仅健康分持续下滑
+        ? 0
         : Math.min(Math.round(loan.principal * 0.03 * penaltyMult), cap - loan.repayAmount);
+    const remainingHealthPenalty = getRemainingLoanHealthPenalty(loan);
+    const appliedHealthPenalty = Math.min(DAILY_LOAN_HEALTH_PENALTY, remainingHealthPenalty);
+    const healthPenalty = round2((loan.healthPenalty ?? 0) + appliedHealthPenalty);
+
     state = {
       ...state,
       loans: state.loans.map((l) =>
-        l.id === loan.id ? { ...l, repayAmount: Math.min(l.repayAmount + penalty, cap) } : l,
+        l.id === loan.id
+          ? { ...l, repayAmount: Math.min(l.repayAmount + penalty, cap), healthPenalty }
+          : l,
       ),
       player: {
         ...state.player,
-        healthScore: Math.max(0, state.player.healthScore - 0.3),
+        healthScore: Math.max(0, round2(state.player.healthScore - appliedHealthPenalty)),
       },
     };
     if (penalty > 0) {

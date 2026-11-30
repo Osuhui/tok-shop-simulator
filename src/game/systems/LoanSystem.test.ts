@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { runDay } from '../engine/DayProcessor';
+import { getOverdueLoans, getRemainingLoanHealthPenalty, repayLoan } from './LoanSystem';
 import { createTestState } from '../testFixtures';
 import type { Loan } from '../types';
 
@@ -39,5 +40,36 @@ describe('loanProcessor 难度接线（宽限 + 罚息倍率）', () => {
     const s = createTestState({ difficultyId: 'hard', loans: [overdueLoan({ repayAmount: 7500 })] });
     const ctx = runDay(s, 11);
     expect(ctx.state.loans[0].repayAmount).toBe(7500);
+  });
+
+  it('逾期贷款健康扣分累计封顶，不再锁死健康分', () => {
+    let s = createTestState({ difficultyId: 'normal', loans: [overdueLoan()] });
+    for (let day = 18; day <= 24; day++) {
+      s = runDay(s, day).state;
+    }
+    expect(s.loans[0].healthPenalty).toBe(1.5);
+    expect(getRemainingLoanHealthPenalty(s.loans[0])).toBe(0);
+    expect(s.player.healthScore).toBeCloseTo(4.2, 5);
+  });
+
+  it('宽限期口径统一：面板与处理器使用同一组逾期贷款', () => {
+    const s = createTestState({ difficultyId: 'normal', loans: [overdueLoan()] });
+    expect(getOverdueLoans(s, 17)).toHaveLength(0);
+    expect(getOverdueLoans(s, 18)).toHaveLength(1);
+  });
+
+  it('还清逾期贷款后，无逾期订单时每天恢复 0.1 健康分', () => {
+    let s = createTestState({
+      difficultyId: 'normal',
+      loans: [overdueLoan()],
+      player: { ...createTestState().player, gold: 20_000, healthScore: 1 },
+    });
+    s = runDay(s, 18).state;
+    const repaid = repayLoan(s, 'L1');
+    expect(repaid.error).toBeUndefined();
+
+    const recovered = runDay(repaid.state, 19).state;
+    expect(recovered.loans).toHaveLength(0);
+    expect(recovered.player.healthScore).toBeCloseTo(0.9, 5);
   });
 });

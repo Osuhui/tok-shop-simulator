@@ -4,14 +4,14 @@
 import { useEffect, useRef } from 'react';
 import { useGameStore } from '../stores/gameStore';
 
-export function useGameLoop() {
+export function useGameLoop(enabled = true) {
   const gamePhase = useGameStore(s => s.gamePhase);
   const tick = useGameStore(s => s.tick);
   const lastTimeRef = useRef<number>(0);
   const rafRef = useRef<number>(0);
 
   useEffect(() => {
-    if (gamePhase !== 'playing') {
+    if (!enabled || gamePhase !== 'playing') {
       lastTimeRef.current = 0;
       return;
     }
@@ -34,5 +34,5 @@ export function useGameLoop() {
         cancelAnimationFrame(rafRef.current);
       }
     };
-  }, [gamePhase, tick]);
+  }, [enabled, gamePhase, tick]);
 }

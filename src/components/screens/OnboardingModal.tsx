@@ -1,38 +1,46 @@
 import React from 'react';
 import { Modal } from '../ui/Modal';
-import { ONBOARDING_STEPS } from '../onboardingSteps';
+import { useGameStore } from '../../stores/gameStore';
+import { IDENTITIES } from '../../game/data/identities';
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
 }
 
-export const OnboardingModal: React.FC<Props> = ({ isOpen, onClose }) => (
-  <Modal isOpen={isOpen} onClose={onClose} title="👋 欢迎来到 TokShop！" maxWidth="max-w-lg">
-    <p className="text-sm text-slate-300 mb-4">
-      你即将经营一家跨境 TikTok 店铺。跟着下面 {ONBOARDING_STEPS.length} 步走完第一个循环，全部完成后奖励{' '}
-      <span className="text-emerald-400 font-semibold">+$500</span> 启动资金：
-    </p>
-    <div className="space-y-2 mb-5">
-      {ONBOARDING_STEPS.map((s, i) => (
-        <div key={s.id} className="flex items-start gap-3 p-2.5 rounded-xl bg-slate-800/40">
-          <span className="w-7 h-7 rounded-full bg-purple-500/15 text-purple-300 flex items-center justify-center text-sm shrink-0">
-            {s.icon}
-          </span>
-          <div>
-            <p className="text-sm text-slate-200 font-medium">
-              {i + 1}. {s.title}
-            </p>
-            <p className="text-[11px] text-slate-500">{s.desc}</p>
+export const OnboardingModal: React.FC<Props> = ({ isOpen, onClose }) => {
+  const identityId = useGameStore(s => s.identityId);
+  const identity = identityId ? IDENTITIES[identityId] : IDENTITIES.entrepreneur;
+
+  return (
+    <Modal isOpen={isOpen} onClose={onClose} title="主线 · 你的跨境小店" maxWidth="max-w-lg">
+      <p className="text-sm leading-relaxed text-slate-300">
+        你以「{identity.name}」的身份接手了一家跨境小店。启动资金有限，平台、资质、货源和第一笔订单都还没着落。
+      </p>
+      <p className="mt-2 text-xs leading-relaxed text-slate-500">
+        这不是一张功能清单。游戏会沿着 14 步开店主线，只把当前需要的功能推到你看得见的位置。
+      </p>
+      <div className="my-5 space-y-2">
+        {[
+          ['01', '把店开起来', '选站点、办资质、开通收款'],
+          ['02', '让货上架', '选品、算账、完成商品页面'],
+          ['03', '做成第一笔生意', '获取流量、发货、处理评价与回款'],
+        ].map(([index, title, desc]) => (
+          <div key={index} className="flex items-start gap-3 rounded-xl bg-slate-800/40 p-3">
+            <span className="font-mono text-xs font-bold text-purple-300">{index}</span>
+            <div>
+              <p className="text-sm font-medium text-slate-200">{title}</p>
+              <p className="mt-0.5 text-[11px] text-slate-500">{desc}</p>
+            </div>
           </div>
-        </div>
-      ))}
-    </div>
-    <button
-      onClick={onClose}
-      className="w-full bg-purple-600 hover:bg-purple-700 text-white py-2.5 px-3 rounded-lg text-sm font-medium cursor-pointer transition-colors"
-    >
-      开始经营 🚀
-    </button>
-  </Modal>
-);
+        ))}
+      </div>
+      <button
+        onClick={onClose}
+        className="w-full rounded-xl bg-purple-300 px-4 py-2.5 text-sm font-bold text-lime-950 cursor-pointer transition-colors hover:bg-purple-200"
+      >
+        开始主线
+      </button>
+    </Modal>
+  );
+};

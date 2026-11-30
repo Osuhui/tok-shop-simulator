@@ -10,17 +10,27 @@ export const KpiCard: React.FC<{ label: string; value: string; color: string; hi
   hint,
 }) => {
   const colorMap: Record<string, string> = {
-    amber: 'text-amber-400',
-    emerald: 'text-emerald-400',
-    rose: 'text-rose-400',
-    purple: 'text-purple-400',
-    cyan: 'text-cyan-400',
-    sky: 'text-sky-400',
-    slate: 'text-slate-400',
+    amber: 'text-amber-300',
+    emerald: 'text-emerald-300',
+    rose: 'text-rose-300',
+    purple: 'text-purple-200',
+    cyan: 'text-teal-300',
+    sky: 'text-sky-300',
+    slate: 'text-slate-300',
+  };
+  const dotMap: Record<string, string> = {
+    amber: 'bg-amber-300',
+    emerald: 'bg-emerald-300',
+    rose: 'bg-rose-300',
+    purple: 'bg-purple-300',
+    cyan: 'bg-teal-300',
+    sky: 'bg-sky-300',
+    slate: 'bg-slate-400',
   };
   return (
-    <div className="glass p-3 text-center">
-      <p className="text-xs text-slate-500 mb-1 flex items-center justify-center gap-1">
+    <div className="rounded-2xl border border-white/[0.07] bg-white/[0.025] p-3.5 text-left transition-colors hover:bg-white/[0.04]">
+      <p className="mb-2 flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
+        <span className={`h-1.5 w-1.5 rounded-full ${dotMap[color] ?? 'bg-slate-400'}`} />
         {hint ? (
           <Tooltip content={hint} widthClass="w-56">
             <span className="cursor-help underline decoration-dotted decoration-slate-600">
@@ -31,7 +41,7 @@ export const KpiCard: React.FC<{ label: string; value: string; color: string; hi
           label
         )}
       </p>
-      <p className={`text-lg font-bold font-mono tabular-nums ${colorMap[color] ?? 'text-slate-200'}`}>{value}</p>
+      <p className={`font-mono text-xl font-bold tracking-tight tabular-nums ${colorMap[color] ?? 'text-slate-200'}`}>{value}</p>
     </div>
   );
 };
@@ -80,54 +90,6 @@ export const InfoRow: React.FC<{ label: string; value: string }> = ({ label, val
   <div>
     <span className="text-slate-500 text-xs">{label}</span>
     <p className="text-slate-300 text-sm">{value}</p>
-  </div>
-);
-
-/** 流程地图入口卡（P0-1）：看板顶部的"我在哪 / 下一步做什么" */
-export const FlowCard: React.FC<{
-  done: number;
-  total: number;
-  nextTitle?: string;
-  nextIndex?: number;
-  nextWhy?: string;
-  onOpen: () => void;
-}> = ({ done, total, nextTitle, nextIndex, nextWhy, onOpen }) => (
-  <div className="glass-panel border-purple-500/30 mb-4">
-    <div className="flex items-start justify-between gap-3 mb-2">
-      <div className="min-w-0">
-        <h4 className="text-sm font-bold text-purple-300">🧭 开店流程地图</h4>
-        <p className="text-[11px] text-slate-500 mt-0.5">
-          真实跨境开店的 14 步：先资质、再货、再卖、最后才是钱。
-        </p>
-      </div>
-      <span className="text-xs font-mono tabular-nums text-slate-400 shrink-0">
-        {done}/{total}
-      </span>
-    </div>
-
-    <div className="w-full bg-slate-800/60 rounded-full h-1.5 overflow-hidden mb-2">
-      <div
-        className="h-1.5 rounded-full bg-gradient-to-r from-purple-500 to-fuchsia-400 transition-all duration-500"
-        style={{ width: `${total > 0 ? Math.min(100, (done / total) * 100) : 0}%` }}
-      />
-    </div>
-
-    {nextTitle ? (
-      <p className="text-xs text-slate-300 mb-2">
-        <span className="text-rose-400 font-medium">下一步（第 {nextIndex} 步）：</span>
-        {nextTitle}
-        {nextWhy && <span className="block text-[11px] text-slate-500 mt-0.5 truncate">{nextWhy}</span>}
-      </p>
-    ) : (
-      <p className="text-xs text-emerald-300 mb-2">✅ 14 步已全部走完，去复盘这一局。</p>
-    )}
-
-    <button
-      onClick={onOpen}
-      className="w-full bg-purple-600 hover:bg-purple-700 text-white text-xs font-medium py-2 rounded-lg cursor-pointer transition-colors"
-    >
-      打开流程地图 →
-    </button>
   </div>
 );
 

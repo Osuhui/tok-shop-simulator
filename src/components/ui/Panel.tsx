@@ -21,23 +21,27 @@ export const Panel: React.FC<PanelProps> = ({
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: 10 }}
-      className={`backdrop-blur-xl bg-slate-900/80 border border-slate-700/40 rounded-2xl overflow-hidden shadow-card ${className}`}
+      className={`surface-card overflow-hidden ${className}`}
     >
-      <div className="gradient-border flex items-center justify-between px-5 py-3.5">
-        <h3 className="text-base font-bold text-slate-100">{title}</h3>
+      <div className="panel-header gradient-border flex items-center justify-between px-5 py-4">
+        <div className="flex items-center gap-2.5">
+          <span className="h-2 w-2 rounded-full bg-purple-300 shadow-[0_0_12px_rgba(190,242,100,0.45)]" />
+          <h3 className="text-base font-semibold tracking-tight text-slate-100">{title}</h3>
+        </div>
         <div className="flex items-center gap-2">
           {headerRight}
           {onClose && (
             <button
               onClick={onClose}
-              className="w-7 h-7 flex items-center justify-center rounded-lg bg-slate-700/50 hover:bg-slate-600/80 text-slate-400 hover:text-white transition-all cursor-pointer text-sm"
+              aria-label="关闭面板"
+              className="icon-button"
             >
               ✕
             </button>
           )}
         </div>
       </div>
-      <div className="p-5">{children}</div>
+      <div className="p-4 sm:p-5">{children}</div>
     </motion.div>
   );
 };

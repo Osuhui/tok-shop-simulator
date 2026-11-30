@@ -7,13 +7,21 @@ import { formatGold, formatDay, formatNumber } from '../../utils/format';
 import { REGIONS } from '../../game/data/regions';
 import { getProduct } from '../../game/data/products';
 import { KPI_GLOSSARY } from '../../game/data/glossary';
-import { KpiCard, OnboardStep, FlowCard } from './dashboard/widgets';
+import { KpiCard, OnboardStep } from './dashboard/widgets';
+import { MainQuestCard } from './dashboard/MainQuestCard';
 import { GoalCard } from './dashboard/GoalCard';
 import { OpeningCard } from './dashboard/OpeningCard';
 import { RegionCard, DictionaryCard, BenchmarkCard } from './dashboard/InfoCards';
-import { deriveFlow } from '../../game/systems/FlowMap';
+import { deriveMainQuest } from '../../game/systems/MainQuest';
 import { Tooltip } from '../ui/Tooltip';
 import { summarizeReceivables } from '../../game/systems/Receivables';
+import {
+  DAILY_LOAN_HEALTH_PENALTY,
+  MAX_LOAN_HEALTH_PENALTY,
+  getLoanOverdueDays,
+  getOverdueLoans,
+  getRemainingLoanHealthPenalty,
+} from '../../game/systems/LoanSystem';
 
 interface Props {
   onClose: () => void;
@@ -35,32 +43,33 @@ export const DashboardPanel: React.FC<Props> = ({ onClose }) => {
   const mainCategory = useGameStore((s) => s.mainCategory);
   const workflowFlags = useGameStore((s) => s.workflowFlags);
   const storyFlags = useGameStore((s) => s.storyFlags);
+  const storyLog = useGameStore((s) => s.storyLog);
   const applyAllOpeningCerts = useGameStore((s) => s.applyAllOpeningCerts);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
   const summary = useCashToday();
 
-  const flow = useMemo(
-    () =>
-      deriveFlow({
-        player,
-        certificates,
-        inventory,
-        orders,
-        tax,
-        reviews,
-        difficultyId,
-        mainCategory,
-        workflowFlags,
-        storyFlags,
-      }),
-    [player, certificates, inventory, orders, tax, reviews, difficultyId, mainCategory, workflowFlags, storyFlags],
+  const quest = useMemo(
+    () => deriveMainQuest({
+      player,
+      certificates,
+      inventory,
+      orders,
+      tax,
+      reviews,
+      difficultyId,
+      mainCategory,
+      workflowFlags,
+      storyFlags,
+      storyLog,
+    }),
+    [player, certificates, inventory, orders, tax, reviews, difficultyId, mainCategory, workflowFlags, storyFlags, storyLog],
   );
 
-  const todayRevenue = summary.orderPayments + summary.otherRevenue;
-  const todayExpenses = summary.totalExpenses;
+  const todayRevenue = summary.orderPayments + summary.otherRevenue;  const todayExpenses = summary.totalExpenses;
   const dailyProfit = todayRevenue - todayExpenses;
 
   const pendingOrders = orders.filter((o) => o.status === 'pending').length;
+  const overdueLoans = getOverdueLoans({ loans, difficultyId }, player.day);
   const receivables = summarizeReceivables(useGameStore.getState());
   const shippedOrders = orders.filter((o) => o.status === 'shipped' || o.status === 'inTransit').length;
   const region = REGIONS[player.currentRegion];
@@ -89,15 +98,11 @@ export const DashboardPanel: React.FC<Props> = ({ onClose }) => {
   const [expanded, setExpanded] = useState(false);
 
   return (
-    <Panel title="📊 每日看板" onClose={onClose}>
-      {/* ── 第一层：4 核心卡片（始终可见） ── */}
-      <FlowCard
-        done={flow.done}
-        total={flow.total}
-        nextTitle={flow.next?.step.title}
-        nextIndex={flow.next?.step.index}
-        nextWhy={flow.next?.step.why}
-        onOpen={() => setActivePanel('flow')}
+    <Panel title="每日看板" onClose={onClose}>
+      <MainQuestCard
+        quest={quest}
+        onContinue={() => setActivePanel(quest.panel ?? 'endReport')}
+        onOpenMap={() => setActivePanel('flow')}
       />
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
@@ -156,17 +161,45 @@ export const DashboardPanel: React.FC<Props> = ({ onClose }) => {
                 健康分警告：{player.healthScore.toFixed(1)} / 5.0
               </h4>
               <p className="text-xs text-slate-400 mt-1">
-                {player.healthScore < 2.0
-                  ? '健康分极低！达人合作成功率大幅下降，请尽快补救。'
-                  : '健康分偏低，继续下降将影响达人合作与店铺流量。'}
+                {overdueLoans.length > 0
+                  ? `当前主要扣分来源：${overdueLoans.length} 笔贷款已逾期。请先处理贷款，不要只盯着订单和差评。`
+                  : player.healthScore < 2.0
+                    ? '健康分极低！达人合作成功率大幅下降，请尽快补救。'
+                    : '健康分偏低，继续下降将影响达人合作与店铺流量。'}
               </p>
               <div className="mt-2 space-y-1 text-xs">
-                <p className="text-slate-300">💡 补救措施：</p>
-                <ul className="text-slate-400 list-disc list-inside space-y-0.5">
-                  {pendingOrders > 0 && <li>立即去「物流」发出 {pendingOrders} 个待处理订单，避免逾期扣分</li>}
-                  <li>去「客服」回复差评，提升声誉间接恢复健康</li>
-                  <li>避免接受高风险事件选项（如山寨商品、违规经营）</li>
-                </ul>
+                {overdueLoans.length > 0 ? (
+                  <>
+                    {overdueLoans.slice(0, 3).map((loan) => {
+                      const overdueDays = getLoanOverdueDays({ loans, difficultyId }, loan, player.day);
+                      const remainingHealthPenalty = getRemainingLoanHealthPenalty(loan);
+                      return (
+                        <p key={loan.id} className="text-rose-300">
+                          贷款 {loan.id} 已逾期 {overdueDays} 天，应还 ${loan.repayAmount.toFixed(2)}；
+                          今日健康 −{Math.min(DAILY_LOAN_HEALTH_PENALTY, remainingHealthPenalty).toFixed(1)}
+                          （每笔累计最多 −{MAX_LOAN_HEALTH_PENALTY.toFixed(1)}）。
+                        </p>
+                      );
+                    })}
+                    <button
+                      onClick={() => setActivePanel('loans')}
+                      className="text-amber-300 underline underline-offset-2 hover:text-amber-200"
+                    >
+                      打开贷款面板还款
+                    </button>
+                    <p className="text-slate-400">还清贷款且无逾期订单后，健康分每天恢复 0.1。</p>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-slate-300">💡 补救措施：</p>
+                    <ul className="text-slate-400 list-disc list-inside space-y-0.5">
+                      {pendingOrders > 0 && <li>立即去「物流」发出 {pendingOrders} 个待处理订单，避免逾期扣分</li>}
+                      <li>去「客服」回复差评，提升声誉间接恢复健康</li>
+                      <li>避免接受高风险事件选项（如山寨商品、违规经营）</li>
+                    </ul>
+                    <p className="text-slate-400">无逾期订单时，健康分每天恢复 0.1。</p>
+                  </>
+                )}
               </div>
             </div>
           </div>

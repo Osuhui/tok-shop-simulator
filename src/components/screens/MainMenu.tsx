@@ -83,11 +83,11 @@ export const MainMenu: React.FC = () => {
   // ===== 设置页 =====
   if (step === 'setup') {
     return (
-      <div className="min-h-screen bg-hero-gradient flex items-center justify-center p-4">
+      <div className="app-backdrop min-h-screen h-screen overflow-y-auto flex items-center justify-center p-4">
         <Particles />
         <div className="relative z-10 max-w-2xl w-full">
           <div className="flex items-center justify-between mb-6">
-            <h1 className="text-2xl font-bold text-purple-400">开局设置</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-100">开局设置</h1>
             <button onClick={() => setStep('home')} className="text-slate-500 hover:text-white text-sm cursor-pointer transition-colors">← 返回</button>
           </div>
 
@@ -181,17 +181,19 @@ export const MainMenu: React.FC = () => {
   const hasAutosave = saves.some(s => s.slot === 0);
   const hasManualSaves = saves.some(s => s.slot !== 0);
   return (
-    <div className="min-h-screen h-screen overflow-y-auto bg-hero-gradient flex items-center justify-center p-4">
+    <div className="app-backdrop min-h-screen h-screen overflow-y-auto flex items-center justify-center p-4">
       <Particles />
       <div className="relative z-10 text-center max-w-md w-full">
         {/* Hero */}
-        <div className="mb-10 animate-float">
-          <div className="text-7xl mb-5 drop-shadow-lg">🛍️</div>
-          <h1 className="text-5xl font-extrabold mb-3 bg-gradient-to-r from-purple-400 via-fuchsia-400 to-orange-400 text-transparent bg-clip-text leading-tight">
-            TokShop
+        <div className="mb-10">
+          <div className="mx-auto mb-5 flex h-20 w-20 items-center justify-center rounded-[1.6rem] border border-purple-300/30 bg-purple-300/10 text-2xl font-black tracking-tight text-purple-200 shadow-[0_20px_60px_rgba(190,242,100,0.12)]">
+            TS
+          </div>
+          <h1 className="mb-3 text-5xl font-black tracking-tight leading-tight text-slate-100">
+            Tok<span className="text-purple-300">Shop</span>
           </h1>
-          <p className="text-lg text-slate-400 font-light">跨境小店模拟器</p>
-          <p className="text-xs text-slate-600 mt-2">从零打造你的电商帝国</p>
+          <p className="text-lg font-medium text-slate-300">跨境小店模拟器</p>
+          <p className="mt-2 text-xs tracking-wide text-slate-500">从第一件货，到你的电商帝国</p>
         </div>
 
         {/* 操作按钮 */}

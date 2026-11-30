@@ -11,7 +11,7 @@
 |---|---|
 | 项目现在什么水平、还差什么 | [项目分析报告（DeepSeek 第三方基线，2026-11-28）](analysis/TokShop_Analysis_2026-11-28.md) |
 | 下一步做什么 | [改进方案 v2（四视角）](plans/Improvement_Plan_v2_2026-11-06.md) |
-| 最近一次试玩发现了什么 | [Round 12 修复验收](playtest/PLAYTEST_ROUND12_DEEP_2026-11-28.md) |
+| 最近一次试玩发现了什么 | [Round 13 全弧线深度试玩](playtest/PLAYTEST_ROUND13_DEEP_2026-11-29.md) |
 
 ---
 
@@ -21,6 +21,7 @@
 |---|---|---|---|
 | [项目分析报告](analysis/TokShop_Analysis_2026-11-28.md) | 2026-11-28 | ✅ 历史基线 | DeepSeek 第三方分析；2026-11-29 已逐项核对并修复口径/流程/归因，现实化仅进可选难度 |
 | [复评报告：当"游戏"要承担"科普"](analysis/TokShop_Review_2026-11-06.md) | 2026-11-06 | ✅ 当前 | 14 步流程覆盖对照、3 处会教错的地方、教学层建议 |
+| [UI 主题切换与外部设计平台评估](analysis/UI_Theme_And_Design_Tooling_2026-11-29.md) | 2026-11-29 | ✅ 当前 | 3 套内置主题建议、设计令牌改造范围、Tripo 类平台的适用边界与实施顺序 |
 | [难度标定报告（首轮）](analysis/Balance_Calibration_2026-11-04.md) | 2026-11-04 | ✅ 当前 | 三策略 × 三难度矩阵、结构性调整与已知缺口 |
 
 ## 计划 Plans
@@ -46,6 +47,7 @@
 | [试玩索引与轮次时间线](playtest/README.md) | — | 12 轮试玩的时间线、配置、三个"读前必看"的坑 |
 | [Round 11 深度试玩](playtest/PLAYTEST_ROUND11_DEEP_2026-11-18.md) | 2026-11-18 | 标准/US 全弧线诊断 |
 | [Round 12 修复验收](playtest/PLAYTEST_ROUND12_DEEP_2026-11-28.md) | 2026-11-28 | 验收 R11 修复 + 剩余结构性问题 |
+| [Round 13 全弧线深度试玩](playtest/PLAYTEST_ROUND13_DEEP_2026-11-29.md) | 2026-11-29 | 双档全弧线：正常经营通关 + 税务/贷款/营销压力测试 |
 
 > ⚠️ 全部试玩为 **AI 自评**，无真人样本；不同轮次配置不同，数字不可横比。
 

@@ -41,7 +41,14 @@ import { FEATURE_LEVEL, levelRequiredMessage } from '../game/systems/featureGate
 import { hireEmployee as hireEmployeeFn } from '../game/systems/EmployeeSystem';
 import { fileTax as fileTaxFn } from '../game/systems/TaxSystem';
 import { startCertificateApplication } from '../game/systems/TaskSystem';
-import { takeLoan as takeLoanFn, repayLoan as repayLoanFn } from '../game/systems/LoanSystem';
+import {
+  DAILY_LOAN_HEALTH_PENALTY,
+  MAX_LOAN_HEALTH_PENALTY,
+  getLoanOverdueDays,
+  getOverdueLoans,
+  takeLoan as takeLoanFn,
+  repayLoan as repayLoanFn,
+} from '../game/systems/LoanSystem';
 import { startCampaign as startCampaignFn } from '../game/systems/MarketingSystem';
 import { selectCarrier as selectCarrierFn } from '../game/systems/CarriersSystem';
 import { addCash, ledgerForDay, round2, summarizeLedger } from '../game/engine/cash';
@@ -639,8 +646,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const { state: next, error } = startCampaignFn(store, type, spend, store.player.day);
     if (error) return { success: false, message: error };
     set({ campaigns: next.campaigns, player: next.player, cashLedger: next.cashLedger, cashTotal: next.cashTotal });
-    get().addNotification('营销活动', `已启动${type === 'ads' ? '投流广告' : type === 'social' ? '社媒推广' : 'SEO 优化'}，投入 $${spend}`, 'success');
-    return { success: true, message: `已投入 $${spend}` };
+    get().addNotification('营销活动', `已启动${type === 'ads' ? '投流广告' : type === 'social' ? '社媒推广' : 'SEO 优化'}，投入 $${spend}；明日起生效`, 'success');
+    return { success: true, message: `已投入 $${spend}，明日起生效` };
   },
 
   // === 促销（Phase 2-2）===
@@ -658,7 +665,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       p => p.productId === productId &&
            p.warehouseType === warehouseType &&
            store.player.day >= p.startedDay &&
-           store.player.day < p.startedDay + p.durationDays
+           store.player.day <= p.startedDay + p.durationDays
     );
     if (existingPromo) return { success: false, message: '该商品已有活跃促销' };
 
@@ -682,8 +689,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     set({ promotions: [...store.promotions, promotion] });
     const productName = product.name ?? productId;
-    get().addNotification('促销启动', `${productName} 已开启 ${discountPercent}% 折扣促销，持续 ${durationDays} 天`, 'success');
-    return { success: true, message: `促销已启动，每日费用 $${costPerDay}` };
+    get().addNotification('促销启动', `${productName} 已开启 ${discountPercent}% 折扣促销，明日起持续 ${durationDays} 天`, 'success');
+    return { success: true, message: `促销已启动，明日起生效，每日费用 $${costPerDay}` };
   },
 
   stopPromotion: (promotionId) => {
@@ -906,25 +913,44 @@ function advanceOneDay(
   const ctx = runDay(pickGameState(store), day);
   const player = ctx.state.player;
 
-  // 健康分预警：低于阈值时弹出通知，提醒玩家补救
+  // 健康分预警：低于阈值时弹出通知；逾期贷款优先归因，并单独提示刚逾期的贷款。
   const prevHealth = store.player.healthScore;
+  const previousOverdueLoans = getOverdueLoans(store, day - 1);
+  const currentOverdueLoans = getOverdueLoans(ctx.state, day);
+  const previousOverdueIds = new Set(previousOverdueLoans.map((loan) => loan.id));
+  const healthAdvice = currentOverdueLoans.length > 0
+    ? `主要扣分来源：${currentOverdueLoans.map((loan) =>
+        `贷款 ${loan.id} 已逾期 ${getLoanOverdueDays(ctx.state, loan, day)} 天、应还 $${loan.repayAmount.toFixed(2)}`,
+      ).join('；')}。请先到「贷款」还款。`
+    : '建议：立即处理所有逾期订单，回复差评提升声誉。';
+
   if (player.healthScore < prevHealth) {
     if (player.healthScore < 2.0 && prevHealth >= 2.0) {
       fxBus.emit('bad', '⚠️ 健康分危急');
       get().addNotification(
         '🚨 健康分危急！',
-        `健康分已降至 ${player.healthScore.toFixed(1)}，低于 2.0 将严重影响达人合作成功率。建议：立即处理所有逾期订单，回复差评提升声誉。`,
+        `健康分已降至 ${player.healthScore.toFixed(1)}，低于 2.0 将严重影响达人合作成功率。${healthAdvice}`,
         'danger',
         day,
       );
     } else if (player.healthScore < 3.0 && prevHealth >= 3.0) {
       get().addNotification(
         '⚠️ 健康分警告',
-        `健康分已降至 ${player.healthScore.toFixed(1)}，低于 3.0 会限制达人合作。建议：尽快发货避免逾期，处理客户差评。`,
+        `健康分已降至 ${player.healthScore.toFixed(1)}，低于 3.0 会限制达人合作。${healthAdvice}`,
         'warning',
         day,
       );
     }
+  }
+
+  for (const loan of currentOverdueLoans) {
+    if (previousOverdueIds.has(loan.id)) continue;
+    get().addNotification(
+      '⚠️ 贷款已逾期',
+      `贷款 ${loan.id} 已逾期 ${getLoanOverdueDays(ctx.state, loan, day)} 天，应还 $${loan.repayAmount.toFixed(2)}。今日起健康分每天最多扣 ${DAILY_LOAN_HEALTH_PENALTY}，每笔累计最多扣 ${MAX_LOAN_HEALTH_PENALTY}；请到「贷款」还款。`,
+      'warning',
+      day,
+    );
   }
 
   // 升级音效（店铺等级较昨日提升）
@@ -967,7 +993,11 @@ function advanceOneDay(
 
   // 经营指标历史（按日滚动，供数据看板可视化；纯观测，不影响经济）
   const prevMetrics = ctx.state.metricsHistory ?? createInitialMetricsHistory();
+  const previousDays = prevMetrics.days?.length === prevMetrics.revenue.length
+    ? prevMetrics.days
+    : prevMetrics.revenue.map((_, index) => ctx.day - prevMetrics.revenue.length + index);
   const metricsHistory: MetricHistory = {
+    days: [...previousDays, ctx.day].slice(-30),
     netWorth: [...prevMetrics.netWorth, netWorth].slice(-30),
     revenue: [...prevMetrics.revenue, ctx.todayRevenue].slice(-30),
     expense: [...prevMetrics.expense, ctx.todayExpenses].slice(-30),

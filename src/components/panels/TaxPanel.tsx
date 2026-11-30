@@ -4,7 +4,7 @@ import { Button } from '../ui/Button';
 import { ProgressBar } from '../ui/ProgressBar';
 import { useGameStore } from '../../stores/gameStore';
 import { getTaxRule } from '../../game/data/taxRules';
-import { auditProbabilityMultiplier } from '../../game/systems/TaxSystem';
+import { auditProbabilityMultiplier, getTaxPeriodStatus } from '../../game/systems/TaxSystem';
 import { formatGold, formatPercent } from '../../utils/format';
 
 interface Props { onClose: () => void }
@@ -24,7 +24,8 @@ export const TaxPanel: React.FC<Props> = ({ onClose }) => {
 
   const rule = getTaxRule(player.currentRegion);
   const exempt = rule.rate <= 0;
-  const nextFilingDay = tax.lastFilingDay > 0 ? tax.lastFilingDay + rule.filingCycleDays : rule.filingCycleDays;
+  const period = getTaxPeriodStatus({ player, tax }, player.day);
+  const nextFilingDay = period.filingDay;
   const riskPct = Math.min(tax.auditRisk, 1);
   const highRisk = riskPct >= 0.5;
   const mult = auditProbabilityMultiplier({ player, tax });
@@ -69,10 +70,21 @@ export const TaxPanel: React.FC<Props> = ({ onClose }) => {
         </div>
         <div className="bg-slate-800/50 rounded-lg p-4 text-center">
           <p className="text-2xl mb-1">📅</p>
-          <p className="text-xs text-slate-300">下次申报日</p>
+          <p className="text-xs text-slate-300">{period.overdueDays > 0 ? '本期申报日' : '下次申报日'}</p>
           <p className="text-2xl font-bold text-purple-400">Day {nextFilingDay}</p>
+          {period.overdueDays > 0 && (
+            <p className="text-[11px] text-rose-400 mt-1">已逾期 {period.overdueDays} 天</p>
+          )}
         </div>
       </div>
+
+      {tax.taxOwed > 0 && period.overdueDays > 0 && (
+        <div className="bg-amber-500/10 border border-amber-700 rounded-lg p-3 mb-4">
+          <p className="text-xs text-amber-300">
+            本周期已逾期 {period.overdueDays} 天；下个滞纳金计费日为 Day {period.nextPenaltyDay}，每个申报周期最多计收一次。
+          </p>
+        </div>
+      )}
 
       {/* 逾期滞纳金（拖延申报的代价） */}
       {(tax.latePenalty ?? 0) > 0 && (

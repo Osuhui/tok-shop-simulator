@@ -99,14 +99,25 @@ const financeProcessor: DayProcessor = (ctx) => {
   return { ...ctx, state, report, paymentReceived };
 };
 
-const organicProcessor: DayProcessor = (ctx) => ({
-  ...ctx,
-  newOrders: FinanceSystem.generateOrganicOrders(
+const organicProcessor: DayProcessor = (ctx) => {
+  const newOrders = FinanceSystem.generateOrganicOrders(
     // 与原始 advanceOneDay 一致：传入的临时 state 中 player.day 已为新的一天
     { ...ctx.state, player: { ...ctx.state.player, day: ctx.day } },
     ctx.day,
-  ),
-});
+  );
+  const promotionCounts = new Map<string, number>();
+  for (const order of newOrders) {
+    if (order.promotionId) {
+      promotionCounts.set(order.promotionId, (promotionCounts.get(order.promotionId) ?? 0) + 1);
+    }
+  }
+  const promotions = promotionCounts.size === 0
+    ? ctx.state.promotions
+    : ctx.state.promotions.map((promotion) => promotionCounts.has(promotion.id)
+      ? { ...promotion, generatedOrders: (promotion.generatedOrders ?? 0) + (promotionCounts.get(promotion.id) ?? 0) }
+      : promotion);
+  return { ...ctx, state: { ...ctx.state, promotions }, newOrders };
+};
 
 const influencerCooldownProcessor: DayProcessor = (ctx) => ({
   ...ctx,

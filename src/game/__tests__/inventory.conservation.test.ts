@@ -222,6 +222,29 @@ describe('订单需求配额守恒', () => {
     expect(pendingQuantity(guaranteeOrders)).toBe(2);
   });
 
+  it('默认 20% 促销按概率生成额外订单，并累计实际单数', () => {
+    vi.mocked(Math.random).mockReturnValue(0.1);
+    const state = openStockedState(100, {
+      player: { ...createTestState().player, day: 10 },
+      promotions: [{
+        id: 'promo-1',
+        productId: PRODUCT,
+        warehouseType: 'self',
+        discountPercent: 20,
+        startedDay: 10,
+        durationDays: 7,
+        costPerDay: 1,
+      }],
+    });
+
+    const ctx = runDay(state, 11);
+    const promoOrders = ctx.newOrders.filter(order => order.promotionId === 'promo-1');
+
+    expect(promoOrders.length).toBeGreaterThan(0);
+    expect(ctx.state.promotions[0].generatedOrders).toBe(promoOrders.length);
+    expect(pendingQuantity([...ctx.state.orders, ...ctx.newOrders])).toBeLessThanOrEqual(100);
+  });
+
   it('自然流量只分配已有未发货订单扣除后的余量', () => {
     const state = openStockedState(5, {
       player: { ...createTestState().player, day: 2 },

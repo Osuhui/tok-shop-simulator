@@ -138,22 +138,25 @@ function formatTurningPoint(entry: StoryLogEntry): string {
   return `第 ${entry.day} 天，你选择了「${name}」`;
 }
 
-/** 找出最赚钱的一天 */
-function findBestDay(state: GameState): { day: number; revenue: number } | null {
-  if (!state.metricsHistory?.revenue.length) return null;
-  let maxRevenue = 0;
-  let bestDay = 0;
-  state.metricsHistory.revenue.forEach((rev, idx) => {
-    if (rev > maxRevenue) {
-      maxRevenue = rev;
-      bestDay = idx + 1;
+/** 找出经营利润最高的一天 */
+function findBestDay(state: GameState): { day: number; profit: number } | null {
+  const metrics = state.metricsHistory;
+  if (!metrics?.revenue.length) return null;
+  const days = metrics.days?.length === metrics.revenue.length
+    ? metrics.days
+    : metrics.revenue.map((_, index) => state.player.day - metrics.revenue.length + index + 1);
+  let best: { day: number; profit: number } | null = null;
+  metrics.revenue.forEach((revenue, index) => {
+    const profit = revenue - (metrics.expense[index] ?? 0);
+    if (profit > 0 && (!best || profit > best.profit)) {
+      best = { day: days[index], profit };
     }
   });
-  return maxRevenue > 0 ? { day: bestDay, revenue: maxRevenue } : null;
+  return best;
 }
 
-/** 统计差评天数 */
-function countBadReviewDays(state: GameState): number {
+/** 统计差评条数 */
+function countBadReviews(state: GameState): number {
   return state.reviews.filter((r) => r.sentiment === 'negative').length;
 }
 
@@ -171,7 +174,7 @@ export const StageReport: React.FC<StageReportProps> = ({ state, onContinue, onR
   const portrait = useMemo(() => judgePortrait(state), [state]);
   const turningPoints = useMemo(() => getTurningPoints(state.storyLog ?? []), [state.storyLog]);
   const bestDay = useMemo(() => findBestDay(state), [state]);
-  const badReviewDays = useMemo(() => countBadReviewDays(state), [state]);
+  const badReviewCount = useMemo(() => countBadReviews(state), [state]);
   const netWorth = useMemo(() => computeNetWorth(state), [state]);
 
   // 阅读至少 15 秒或点击继续后，才把终局复盘计为完成。
@@ -308,13 +311,13 @@ export const StageReport: React.FC<StageReportProps> = ({ state, onContinue, onR
               {bestDay && (
                 <li className="flex items-start gap-2">
                   <span className="text-emerald-500 mt-1">📈</span>
-                  <span>最赚钱的一天是第 {bestDay.day} 天，营收 ${bestDay.revenue.toLocaleString()}</span>
+                  <span>近 30 天经营利润最高的一天是第 {bestDay.day} 天，当日经营利润 +${bestDay.profit.toLocaleString()}</span>
                 </li>
               )}
-              {badReviewDays > 0 && (
+              {badReviewCount > 0 && (
                 <li className="flex items-start gap-2">
                   <span className="text-red-500 mt-1">⚠️</span>
-                  <span>你被差评拖累过 {badReviewDays} 天</span>
+                  <span>累计收到 {badReviewCount} 条差评</span>
                 </li>
               )}
               <li className="flex items-start gap-2">

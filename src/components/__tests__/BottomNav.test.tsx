@@ -78,6 +78,7 @@ describe('A. 按钮亮了就必须能用（导航门槛 = 功能门槛）', () =
 
     useGameStore.setState(state);
     render(<BottomNav />);
+    fireEvent.click(screen.getByRole('button', { name: '更多功能' }));
     fireEvent.click(screen.getByRole('button', { name: '员工' }));
     expect(useGameStore.getState().activePanel).toBe('employees');
   });
@@ -161,18 +162,39 @@ describe('B. 流程指向的面板永远不锁', () => {
   });
 });
 
-describe('未解锁项折叠（Round 9/10/11 连续提出）', () => {
-  it('开局只渲染可用项，其余收进"未解锁"开关', () => {
+describe('C. 主导航随主线逐步开放', () => {
+  it('开业前不展示订单与物流，产生订单后再出现', () => {
+    useGameStore.setState(makeState({ orders: [], workflowFlags: {}, inventory: [] }));
+    render(<BottomNav />);
+
+    expect(screen.getByRole('button', { name: '看板' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '选品' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '订单' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '物流' })).toBeNull();
+
+    cleanup();
+    useGameStore.setState(makeState({ orders: [{ status: 'pending' } as never], workflowFlags: { listing_created: true } }));
+    render(<BottomNav />);
+    expect(screen.getByRole('button', { name: '订单' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '物流' })).toBeTruthy();
+  });
+});
+
+describe('更多菜单承载次级功能', () => {
+  it('底部只渲染主入口，其余功能收进更多菜单', () => {
     useGameStore.setState(makeState());
     render(<BottomNav />);
 
     expect(screen.getByRole('button', { name: '看板' }).hasAttribute('disabled')).toBe(false);
-    expect(screen.getByRole('button', { name: '存档' })).toBeTruthy();
-    // 灰色按钮不再整排铺开
+    expect(screen.queryByRole('button', { name: '存档' })).toBeNull();
+    // 次级功能不再铺在底部
     expect(screen.queryByRole('button', { name: /员工/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /研究/ })).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: /个未解锁功能/ }));
+    fireEvent.click(screen.getByRole('button', { name: '更多功能' }));
+    expect(screen.getByRole('button', { name: '存档' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /员工/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /查看未解锁功能/ }));
     const locked = screen.getByRole('button', { name: /员工/ });
     expect(locked.hasAttribute('disabled')).toBe(true);
     expect(locked.textContent).toContain(`Lv.${FEATURE_LEVEL.hire}`);
@@ -181,7 +203,8 @@ describe('未解锁项折叠（Round 9/10/11 连续提出）', () => {
   it('展开后点未解锁按钮不会打开面板', () => {
     useGameStore.setState(makeState());
     render(<BottomNav />);
-    fireEvent.click(screen.getByRole('button', { name: /个未解锁功能/ }));
+    fireEvent.click(screen.getByRole('button', { name: '更多功能' }));
+    fireEvent.click(screen.getByRole('button', { name: /查看未解锁功能/ }));
     fireEvent.click(screen.getByRole('button', { name: /员工/ }));
     expect(useGameStore.getState().activePanel).toBeNull();
   });

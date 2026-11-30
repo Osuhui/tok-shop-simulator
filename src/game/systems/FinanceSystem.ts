@@ -155,7 +155,7 @@ export const FinanceSystem = {
 
     // 促销费用（Phase 2-2）：活跃促销的每日平台费
     const activePromotions = (next.promotions ?? []).filter(
-      p => day >= p.startedDay && day < p.startedDay + p.durationDays
+      p => day > p.startedDay && day <= p.startedDay + p.durationDays
     );
     const promotionCost = activePromotions.reduce((sum, p) => sum + p.costPerDay, 0);
     if (promotionCost > 0) {
@@ -210,7 +210,7 @@ export const FinanceSystem = {
 
     const taxRate = getTaxRule(state.player.currentRegion).rate;
     const orders: Order[] = [];
-    const pushOrder = (item: InventoryItem, quantity: number, price: number, orderId: string) => {
+    const pushOrder = (item: InventoryItem, quantity: number, price: number, orderId: string, promotionId?: string) => {
       const totalAmount = round2(price * quantity);
       orders.push({
         orderId,
@@ -229,6 +229,7 @@ export const FinanceSystem = {
         deadline: day + 2,
         isCOD: region.supportsCOD,
         expectedPaymentDay: calculateExpectedPaymentDay(state, day),
+        promotionId,
       });
     };
 
@@ -245,8 +246,8 @@ export const FinanceSystem = {
       const activePromo = (state.promotions ?? []).find(
         p => p.productId === invItem.productId &&
              p.warehouseType === invItem.warehouseType &&
-             day >= p.startedDay &&
-             day < p.startedDay + p.durationDays
+             day > p.startedDay &&
+             day <= p.startedDay + p.durationDays
       );
       const finalUnitPrice = activePromo
         ? round2(unitPrice * (1 - activePromo.discountPercent / 100))
@@ -262,12 +263,10 @@ export const FinanceSystem = {
       pushOrder(invItem, actualQty, finalUnitPrice, `ORG-${day}-${i}`);
 
       if (activePromo) {
-        const boostFactor = 1 + (activePromo.discountPercent / 100) * 2;
-        const extraOrders = Math.floor(boostFactor - 1);
-        for (let j = 0; j < extraOrders; j++) {
-          if (Math.random() < 0.7) {
-            const extraQty = reserveStock(availableStock, invItem.productId, invItem.warehouseType, 1);
-            if (extraQty > 0) pushOrder(invItem, extraQty, finalUnitPrice, `ORG-PROMO-${day}-${i}-${j}`);
+        if (Math.random() < getPromotionBoost(activePromo.discountPercent)) {
+          const extraQty = reserveStock(availableStock, invItem.productId, invItem.warehouseType, 1);
+          if (extraQty > 0) {
+            pushOrder(invItem, extraQty, finalUnitPrice, `ORG-PROMO-${day}-${i}`, activePromo.id);
           }
         }
       }
@@ -314,6 +313,10 @@ export const FinanceSystem = {
     return orders;
   },
 };
+
+export function getPromotionBoost(discountPercent: number): number {
+  return round2((discountPercent / 100) * 2 * 0.7);
+}
 
 export function applyInvestorShare(state: GameState, day: number): GameState {
   if (state.pact?.kind !== 'investor') return state;

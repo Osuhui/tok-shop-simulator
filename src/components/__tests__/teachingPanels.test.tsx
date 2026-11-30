@@ -11,7 +11,6 @@ import { EndReportPanel } from '../panels/EndReportPanel';
 import { BenchmarkPanel } from '../panels/BenchmarkPanel';
 import { SandboxDisclaimer } from '../screens/SandboxDisclaimer';
 import { OnboardingModal } from '../screens/OnboardingModal';
-import { ONBOARDING_STEPS } from '../onboardingSteps';
 import { useGameStore } from '../../stores/gameStore';
 import { useUIStore } from '../../stores/uiStore';
 import { createTestState } from '../../game/testFixtures';
@@ -126,10 +125,13 @@ describe('ListingPanel 调价边界', () => {
 });
 
 describe('OnboardingModal 新手引导', () => {
-  it('步数与共享步骤定义一致，不硬编码过时数字', () => {
+  it('用主线章节替代功能清单', () => {
     render(<OnboardingModal isOpen onClose={onClose} />);
-    expect(screen.getByText(new RegExp(`下面 ${ONBOARDING_STEPS.length} 步`))).toBeInTheDocument();
-    expect(screen.getByText('5. 升级店铺至 Lv.2')).toBeInTheDocument();
+    expect(screen.getByText('主线 · 你的跨境小店')).toBeInTheDocument();
+    expect(screen.getByText('把店开起来')).toBeInTheDocument();
+    expect(screen.getByText('让货上架')).toBeInTheDocument();
+    expect(screen.getByText('做成第一笔生意')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '开始主线' })).toBeInTheDocument();
   });
 });
 
@@ -247,9 +249,7 @@ describe('SandboxDisclaimer 首启声明（P0-4）', () => {
     expect(useGameStore.getState().activePanel).toBe('benchmarks');
   });
 
-  // Round 11 §6.4：首启 effect 会在声明关闭后自动打开流程地图，
-  // 把玩家主动点的"查看参数对照表"覆盖掉。声明必须先把这个自动名额占掉。
-  it('跳去对照表时占掉"自动开流程地图"的名额，不会被覆盖', () => {
+  it('跳去对照表时标记首启流程已看过，不会被其他面板覆盖', () => {
     let claimed = false;
     render(
       <SandboxDisclaimer

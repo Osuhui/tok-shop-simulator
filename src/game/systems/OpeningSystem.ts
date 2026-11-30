@@ -40,11 +40,11 @@ export function getOpeningProgress(state: CertState): { done: number; total: num
 }
 
 /** 贷款逾期宽限天数（difficultyId 缺失按 easy 最宽松兜底） */
-export function gracePeriodDays(state: GameState): number {
+export function gracePeriodDays(state: Pick<GameState, 'difficultyId'>): number {
   return DIFFICULTIES[state.difficultyId ?? 'easy'].gracePeriodDays;
 }
 
 /** 逾期罚息倍率（difficultyId 缺失按 easy 最宽松兜底） */
-export function penaltyMultiplier(state: GameState): number {
+export function penaltyMultiplier(state: Pick<GameState, 'difficultyId'>): number {
   return DIFFICULTIES[state.difficultyId ?? 'easy'].penaltyMultiplier;
 }

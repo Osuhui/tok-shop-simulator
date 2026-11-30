@@ -5,5 +5,5 @@
 import type { MetricHistory } from '../types';
 
 export function createInitialMetricsHistory(): MetricHistory {
-  return { netWorth: [], revenue: [], expense: [], orders: [] };
+  return { days: [], netWorth: [], revenue: [], expense: [], orders: [] };
 }

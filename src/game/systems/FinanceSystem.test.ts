@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { FinanceSystem, applyInvestorShare } from './FinanceSystem';
+import { FinanceSystem, applyInvestorShare, getPromotionBoost } from './FinanceSystem';
 import { summarizeLedger, ledgerForDay } from '../engine/cash';
 import { summarizeReceivables } from './Receivables';
 import { createTestState, makeTestOrder } from '../testFixtures';
@@ -67,6 +67,34 @@ describe('FinanceSystem.dailySettle（现金制 + 账本恒等）', () => {
     expect(neutral.length).toBeGreaterThan(0);
     expect(expensive.length).toBeLessThan(neutral.length);
     expect(unpriced.length).toBe(neutral.length);
+  });
+
+  it('默认 20% 促销有小数期望增量，50% 保留原概率上限', () => {
+    expect(getPromotionBoost(20)).toBe(0.28);
+    expect(getPromotionBoost(50)).toBe(0.7);
+  });
+
+  it('促销从次日开始按完整持续天数计费', () => {
+    const state = createTestState({
+      promotions: [{
+        id: 'promo-1',
+        productId: 'prod_stanup_cup',
+        warehouseType: 'self',
+        discountPercent: 20,
+        startedDay: 10,
+        durationDays: 3,
+        costPerDay: 2,
+      }],
+    });
+
+    for (const day of [10, 14]) {
+      const { state: next } = FinanceSystem.dailySettle(state, [], [], day);
+      expect(next.cashLedger.filter(entry => entry.kind === 'marketing')).toHaveLength(0);
+    }
+    for (const day of [11, 12, 13]) {
+      const { state: next } = FinanceSystem.dailySettle(state, [], [], day);
+      expect(next.cashLedger.filter(entry => entry.kind === 'marketing')).toHaveLength(1);
+    }
   });
 
   it('在途应收汇总运输中和已签收未支付订单，不包含待发货与已支付', () => {

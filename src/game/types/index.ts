@@ -165,6 +165,7 @@ export interface Order {
   deadline: number;
   influencerId?: string;
   influencerCommission?: number;
+  promotionId?: string;
   isCOD: boolean;
   expectedPaymentDay: number;
   /** 是否已结算（回款+成本计入 P&L 后标记，避免每日重复计入） */
@@ -346,6 +347,7 @@ export interface PlayerTaxState {
   auditRisk: number; // 0..1 漏报累计稽查风险
   lastAuditDay: number;
   latePenalty?: number; // 逾期滞纳金累计（每逾期周期按欠税比例加收，申报缴清后清零）
+  lastPenaltyDay?: number; // 已计滞纳金覆盖到的申报周期截止日，防止同日重复或每日复利
 }
 
 // ============================================================
@@ -389,6 +391,10 @@ export interface MarketingCampaign {
   startedDay: number;
   durationDays: number;
   monthly: boolean;
+  endedDay?: number;
+  generatedOrders?: number;
+  generatedUnits?: number;
+  generatedRevenue?: number;
 }
 
 // ============================================================
@@ -402,6 +408,7 @@ export interface Promotion {
   startedDay: number;
   durationDays: number;
   costPerDay: number;       // 促销期间的平台费用/天
+  generatedOrders?: number;
 }
 
 // ============================================================
@@ -440,6 +447,7 @@ export interface Loan {
   repayAmount: number;
   dueDay: number;
   takenDay: number;
+  healthPenalty?: number; // 该笔逾期贷款已扣健康分，达到上限后停止扣分
 }
 
 // ============================================================
@@ -565,6 +573,7 @@ export interface AchievementProgress {
 }
 
 export interface MetricHistory {
+  days?: number[];
   netWorth: number[];
   revenue: number[];
   expense: number[];

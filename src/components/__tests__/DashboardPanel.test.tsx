@@ -4,6 +4,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { DashboardPanel } from '../panels/DashboardPanel';
 import { useGameStore } from '../../stores/gameStore';
 import { createTestState } from '../../game/testFixtures';
+import { deriveMainQuest } from '../../game/systems/MainQuest';
 
 describe('DashboardPanel', () => {
   beforeEach(() => {
@@ -15,6 +16,15 @@ describe('DashboardPanel', () => {
   it('渲染看板面板不报错', () => {
     const { container } = render(<DashboardPanel onClose={() => {}} />);
     expect(container).toBeTruthy();
+  });
+
+  it('主线任务优先展示，并能继续到当前目标面板', () => {
+    render(<DashboardPanel onClose={() => {}} />);
+    expect(screen.getByText('主线任务')).toBeInTheDocument();
+    expect(screen.getByText('当前目标')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /继续主线/ }));
+    expect(useGameStore.getState().activePanel).toBe(deriveMainQuest(useGameStore.getState()).panel);
   });
 
   it('显示玩家信息区域', () => {
@@ -43,6 +53,28 @@ describe('DashboardPanel', () => {
     render(<DashboardPanel onClose={() => {}} />);
     // 订单统计可能在面板中显示，不做强制要求
     expect(true).toBe(true);
+  });
+
+  it('健康分低时优先归因逾期贷款，并能直接打开贷款面板', () => {
+    const testState = createTestState({
+      difficultyId: 'normal',
+      player: { ...createTestState().player, day: 10, healthScore: 1 },
+      loans: [{
+        id: 'loan-overdue',
+        type: 'payday',
+        principal: 5000,
+        repayAmount: 6500,
+        dueDay: 0,
+        takenDay: 0,
+      }],
+    });
+    useGameStore.setState(testState);
+
+    render(<DashboardPanel onClose={() => {}} />);
+    expect(screen.getByText(/主要扣分来源：1 笔贷款已逾期/)).toBeInTheDocument();
+    expect(screen.getByText(/loan-overdue 已逾期 3 天/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '打开贷款面板还款' }));
+    expect(useGameStore.getState().activePanel).toBe('loans');
   });
 
   it('显示库存信息', () => {

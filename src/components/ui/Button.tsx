@@ -6,17 +6,17 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const variantStyles: Record<string, string> = {
-  primary: 'bg-gradient-to-r from-purple-600 to-purple-500 hover:from-purple-500 hover:to-purple-400 text-white shadow-glow-purple',
-  secondary: 'bg-slate-700/60 hover:bg-slate-600/80 text-slate-200 border border-slate-600/50',
-  danger: 'bg-gradient-to-r from-rose-600 to-rose-500 hover:from-rose-500 hover:to-rose-400 text-white',
-  success: 'bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 text-white shadow-glow-emerald',
-  ghost: 'bg-transparent hover:bg-slate-800/60 text-slate-300',
+  primary: 'bg-purple-300 hover:bg-purple-200 text-lime-950 font-semibold shadow-[0_8px_24px_rgba(190,242,100,0.14)]',
+  secondary: 'bg-white/[0.04] hover:bg-white/[0.08] text-slate-200 border border-white/10',
+  danger: 'bg-rose-500/90 hover:bg-rose-400 text-white font-semibold',
+  success: 'bg-emerald-400/90 hover:bg-emerald-300 text-emerald-950 font-semibold',
+  ghost: 'bg-transparent hover:bg-white/[0.05] text-slate-300',
 };
 
 const sizeStyles: Record<string, string> = {
-  sm: 'px-3 py-1.5 text-xs',
-  md: 'px-4 py-2.5 text-sm',
-  lg: 'px-6 py-3 text-base',
+  sm: 'px-3 py-1.5 text-xs rounded-lg',
+  md: 'px-4 py-2.5 text-sm rounded-xl',
+  lg: 'px-6 py-3 text-base rounded-xl',
 };
 
 export const Button: React.FC<ButtonProps> = ({
@@ -29,7 +29,7 @@ export const Button: React.FC<ButtonProps> = ({
 }) => {
   return (
     <button
-      className={`inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-all duration-200
+      className={`inline-flex items-center justify-center gap-2 font-medium transition-all duration-200
         ${variantStyles[variant]}
         ${sizeStyles[size]}
         ${disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer active:scale-[0.97]'}

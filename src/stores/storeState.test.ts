@@ -178,6 +178,7 @@ describe('Store 现金账本与持久化', () => {
     });
     expect(after.todayRevenue).toBe(500);
     expect(after.metricsHistory?.revenue.at(-1)).toBe(500);
+    expect(after.metricsHistory?.days?.at(-1)).toBe(8);
     expect(after.netWorthHistory?.at(-1)).toBe(computeNetWorth(after));
   });
 

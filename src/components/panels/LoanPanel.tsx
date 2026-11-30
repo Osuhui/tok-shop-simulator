@@ -2,7 +2,13 @@ import React, { useState } from 'react';
 import { Panel } from '../ui/Panel';
 import { Button } from '../ui/Button';
 import { useGameStore } from '../../stores/gameStore';
-import { LOAN_PRODUCTS } from '../../game/systems/LoanSystem';
+import {
+  DAILY_LOAN_HEALTH_PENALTY,
+  MAX_LOAN_HEALTH_PENALTY,
+  LOAN_PRODUCTS,
+  getLoanOverdueDays,
+  getRemainingLoanHealthPenalty,
+} from '../../game/systems/LoanSystem';
 import { formatGold } from '../../utils/format';
 import type { LoanType } from '../../game/types';
 
@@ -13,12 +19,14 @@ const TYPE_LABEL: Record<LoanType, string> = { payday: '极速贷', bank: '银�
 export const LoanPanel: React.FC<Props> = ({ onClose }) => {
   const player = useGameStore(s => s.player);
   const loans = useGameStore(s => s.loans);
+  const difficultyId = useGameStore(s => s.difficultyId);
   const gamePhase = useGameStore(s => s.gamePhase);
   const takeLoan = useGameStore(s => s.takeLoan);
   const repayLoan = useGameStore(s => s.repayLoan);
   const [status, setStatus] = useState<{ ok: boolean; msg: string } | null>(null);
 
   const totalDebt = loans.reduce((s, l) => s + l.repayAmount, 0);
+  const loanState = { loans, difficultyId };
 
   const handleTake = (type: LoanType) => {
     const r = takeLoan(type);
@@ -86,14 +94,22 @@ export const LoanPanel: React.FC<Props> = ({ onClose }) => {
       ) : (
         <div className="space-y-2">
           {loans.map(loan => {
-            const overdue = player.day > loan.dueDay;
+            const overdueDays = getLoanOverdueDays(loanState, loan, player.day);
+            const overdue = overdueDays > 0;
+            const remainingHealthPenalty = getRemainingLoanHealthPenalty(loan);
             return (
               <div key={loan.id} className="flex items-center justify-between p-3 rounded-lg bg-slate-900/50">
                 <div>
-                  <p className="text-sm text-slate-200">{TYPE_LABEL[loan.type]}</p>
+                  <p className="text-sm text-slate-200">{TYPE_LABEL[loan.type]} · {loan.id}</p>
                   <p className={`text-[11px] mt-0.5 ${overdue ? 'text-red-400' : 'text-slate-500'}`}>
-                    还 {formatGold(loan.repayAmount)} · 到期 Day {loan.dueDay}{overdue && ' ⚠️逾期罚息中'}
+                    还 {formatGold(loan.repayAmount)} · 到期 Day {loan.dueDay}{overdue && ` · 已逾期 ${overdueDays} 天`}
                   </p>
+                  {overdue && (
+                    <p className="text-[11px] text-amber-400 mt-1">
+                      今日健康 −{Math.min(DAILY_LOAN_HEALTH_PENALTY, remainingHealthPenalty).toFixed(1)}
+                      （每笔累计最多 −{MAX_LOAN_HEALTH_PENALTY.toFixed(1)}）
+                    </p>
+                  )}
                 </div>
                 <Button
                   variant="success"
@@ -109,7 +125,9 @@ export const LoanPanel: React.FC<Props> = ({ onClose }) => {
         </div>
       )}
 
-      <p className="text-xs text-slate-500 mt-4">💡 贷款可解燃眉之急，但逾期会罚息并扣健康分；极速贷利息极高，慎用。</p>
+      <p className="text-xs text-slate-500 mt-4">
+        💡 逾期会按日罚息并扣健康分；每笔贷款健康扣分累计最多 {MAX_LOAN_HEALTH_PENALTY}。还清贷款且无逾期订单后，健康分每天恢复 0.1。
+      </p>
 
       {status && (
         <div className={`mt-3 p-3 rounded-lg text-sm ${status.ok ? 'bg-emerald-600/20 text-emerald-300' : 'bg-red-600/20 text-red-300'}`}>

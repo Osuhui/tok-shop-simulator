@@ -31,6 +31,12 @@ function createInitialRelations(): Record<RelationId, RelationState> {
 /** 把任意历史版本的存档补齐成当前 GameState（缺什么补什么，绝不覆盖已有值） */
 export function migrateState(raw: GameState): GameState {
   const playerState = { ...INITIAL_PLAYER_STATE, ...raw.player };
+  const metricsHistory = { ...(raw.metricsHistory ?? createInitialMetricsHistory()) };
+  if (!Array.isArray(metricsHistory.days) || metricsHistory.days.length !== metricsHistory.revenue.length) {
+    metricsHistory.days = metricsHistory.revenue.map((_, index) =>
+      playerState.day - metricsHistory.revenue.length + index + 1,
+    );
+  }
   const state: GameState = {
     ...raw,
     player: playerState,
@@ -61,7 +67,7 @@ export function migrateState(raw: GameState): GameState {
     tax: { ...createInitialTax(), ...raw.tax },
     eventCooldowns: raw.eventCooldowns ?? {},
     achievements: raw.achievements?.length ? raw.achievements : createInitialAchievements(),
-    metricsHistory: raw.metricsHistory ?? createInitialMetricsHistory(),
+    metricsHistory,
     // 账本类字段是 2.1.0 新增：老档没有历史流水，从 0 起算（后续变动照常记账）
     cashLedger: Array.isArray(raw.cashLedger) ? raw.cashLedger : [],
     cashTotal: typeof raw.cashTotal === 'number' ? raw.cashTotal : 0,

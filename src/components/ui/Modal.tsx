@@ -46,28 +46,29 @@ export const Modal: React.FC<ModalProps> = ({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+            className="absolute inset-0 bg-[#020806]/75 backdrop-blur-md"
             onClick={onClose}
           />
           <motion.div
-            initial={{ opacity: 0, scale: 0.95, y: 20 }}
+            initial={{ opacity: 0, scale: 0.97, y: 16 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 20 }}
+            exit={{ opacity: 0, scale: 0.97, y: 16 }}
             transition={{ duration: 0.2 }}
-            className={`relative w-full ${maxWidth} backdrop-blur-xl bg-slate-900/90 border border-slate-700/40 rounded-2xl shadow-card shadow-glow-purple overflow-hidden`}
+            className={`relative w-full ${maxWidth} surface-card overflow-hidden`}
           >
             {title && (
-              <div className="gradient-border flex items-center justify-between px-6 py-4">
-                <h3 className="text-lg font-bold text-slate-100">{title}</h3>
+              <div className="panel-header gradient-border flex items-center justify-between px-5 py-4">
+                <h3 className="text-lg font-semibold tracking-tight text-slate-100">{title}</h3>
                 <button
                   onClick={onClose}
-                  className="w-8 h-8 flex items-center justify-center rounded-lg bg-slate-700/50 hover:bg-slate-600/80 text-slate-400 hover:text-white transition-all cursor-pointer"
+                  aria-label="关闭弹窗"
+                  className="icon-button"
                 >
                   ✕
                 </button>
               </div>
             )}
-            <div className="p-6">{children}</div>
+            <div className="p-5">{children}</div>
           </motion.div>
         </div>
       )}

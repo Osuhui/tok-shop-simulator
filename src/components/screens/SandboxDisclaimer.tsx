@@ -7,9 +7,7 @@ interface Props {
   isOpen: boolean;
   onClose: () => void;
   /**
-   * 玩家主动点了"查看参数对照表"时调用。
-   * 首启 effect 会在声明关闭后自动打开流程地图，若不让它知道玩家已经
-   * 自己选了要看什么，benchmarks 会立刻被 flow 覆盖掉（Round 11 §6.4）。
+   * 玩家主动点了"查看参数对照表"时调用，避免首启标记逻辑干扰玩家选择。
    */
   onClaimFlowIntro: () => void;
 }

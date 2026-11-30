@@ -26,7 +26,7 @@ export const EventDialog: React.FC = () => {
 
   if (!activeEvent) return null;
 
-  const required = isRequiredStoryNode(activeEvent.id);
+  const required = isRequiredStoryNode(activeEvent.id) || Boolean(storyNode?.id.startsWith('open_'));
 
   const handleChoice = (choiceId: string) => {
     resolveEvent(choiceId);
@@ -43,7 +43,7 @@ export const EventDialog: React.FC = () => {
   const typeColor = activeEvent.type === 'risk' ? 'text-red-400' : activeEvent.type === 'opportunity' ? 'text-emerald-400' : 'text-blue-400';
 
   return (
-    <Modal isOpen={true} onClose={required ? () => {} : handleDismiss} title={`${typeEmoji} 突发事件`} maxWidth="max-w-lg">
+    <Modal isOpen={true} onClose={required ? () => {} : handleDismiss} title={storyNode ? `主线剧情 · 第 ${storyNode.act} 幕` : `${typeEmoji} 突发事件`} maxWidth="max-w-lg">
       <div className="space-y-4">
         {/* 事件标题 */}
         <div>

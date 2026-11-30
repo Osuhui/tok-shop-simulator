@@ -17,6 +17,7 @@ export function createInitialTax(): PlayerTaxState {
     auditRisk: 0,
     lastAuditDay: 0,
     latePenalty: 0,
+    lastPenaltyDay: 0,
   };
 }
 
@@ -41,33 +42,73 @@ export function accrueTax(state: GameState, _day: number, newOrders: Order[]): G
 export function fileTax(state: GameState, day: number): GameState {
   const owed = round2(state.tax.taxOwed);
   if (owed <= 0) {
-    return { ...state, tax: { ...state.tax, latePenalty: 0, lastFilingDay: day, auditRisk: 0 } };
+    return { ...state, tax: { ...state.tax, latePenalty: 0, lastFilingDay: day, lastPenaltyDay: day, auditRisk: 0 } };
   }
   const paid = addCash(state, -owed, 'taxPaid', { day, label: '申报缴税' });
   return {
     ...paid,
-    tax: { ...paid.tax, taxOwed: 0, latePenalty: 0, lastFilingDay: day, auditRisk: 0 },
+    tax: { ...paid.tax, taxOwed: 0, latePenalty: 0, lastFilingDay: day, lastPenaltyDay: day, auditRisk: 0 },
   };
 }
 
-/** 周期检查：到申报期未缴则累积稽查风险；达阈值触发稽查事件 */
+export function getTaxPeriodStatus(
+  state: Pick<GameState, 'player' | 'tax'>,
+  day: number,
+): { filingDay: number; overdueDays: number; nextPenaltyDay: number } {
+  const cycle = getTaxRule(state.player.currentRegion).filingCycleDays;
+  const filingDay = state.tax.lastFilingDay + cycle;
+  const elapsedDays = Math.max(0, day - filingDay);
+  return {
+    filingDay,
+    overdueDays: elapsedDays,
+    nextPenaltyDay: filingDay + (Math.floor(elapsedDays / cycle) + 1) * cycle,
+  };
+}
+
+/** 周期检查：每个申报周期最多计一次滞纳金；风险仅在首次越过阈值时触发稽查。 */
 export function checkAudit(state: GameState, day: number): { state: GameState; triggerAudit: boolean } {
   const rule = getTaxRule(state.player.currentRegion);
   const cycle = rule.filingCycleDays;
-  if (day - state.tax.lastFilingDay < cycle) return { state, triggerAudit: false };
-  if (state.tax.taxOwed <= 0) return { state, triggerAudit: false };
+  const elapsedCycles = Math.floor((day - state.tax.lastFilingDay) / cycle);
+  if (elapsedCycles <= 0) return { state, triggerAudit: false };
 
-  // 逾期申报：加收滞纳金（欠税 10%；UK 未持 VAT 证则 ×2 惩罚更重），并累积稽查风险
+  const periodEnd = state.tax.lastFilingDay + elapsedCycles * cycle;
+  if (state.tax.taxOwed <= 0) {
+    return {
+      state: {
+        ...state,
+        tax: { ...state.tax, lastFilingDay: periodEnd, lastPenaltyDay: periodEnd },
+      },
+      triggerAudit: false,
+    };
+  }
+
+  const chargedThrough = Math.max(state.tax.lastFilingDay, state.tax.lastPenaltyDay ?? 0);
+  const chargedCycles = Math.floor((chargedThrough - state.tax.lastFilingDay) / cycle);
+  const missedCycles = elapsedCycles - chargedCycles;
+  if (missedCycles <= 0) return { state, triggerAudit: false };
+
   const penaltyRate = state.player.currentRegion === 'UK' && !state.tax.vatRegistered ? 0.2 : 0.1;
-  const penalty = round2(state.tax.taxOwed * penaltyRate);
-  const taxOwed = round2(state.tax.taxOwed + penalty);
+  let taxOwed = state.tax.taxOwed;
+  for (let i = 0; i < missedCycles; i++) {
+    taxOwed = round2(taxOwed * (1 + penaltyRate));
+  }
+  const penalty = round2(taxOwed - state.tax.taxOwed);
   const latePenalty = round2((state.tax.latePenalty ?? 0) + penalty);
-  const auditRisk = Math.min(1, state.tax.auditRisk + 0.25);
-  const triggerAudit = auditRisk >= 0.5;
+  const previousRisk = state.tax.auditRisk;
+  const auditRisk = Math.min(1, previousRisk + 0.25 * missedCycles);
+  const triggerAudit = previousRisk < 0.5 && auditRisk >= 0.5;
   return {
     state: {
       ...state,
-      tax: { ...state.tax, taxOwed, latePenalty, auditRisk, lastAuditDay: triggerAudit ? day : state.tax.lastAuditDay },
+      tax: {
+        ...state.tax,
+        taxOwed,
+        latePenalty,
+        auditRisk,
+        lastPenaltyDay: periodEnd,
+        lastAuditDay: triggerAudit ? day : state.tax.lastAuditDay,
+      },
     },
     triggerAudit,
   };
