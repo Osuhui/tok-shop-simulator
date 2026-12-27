@@ -4,7 +4,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useGameStore } from './gameStore';
 import { SaveSystem } from '../game/systems/SaveSystem';
-import { act3_choice } from '../game/data/storyNodes';
+import { act3_choice, end_newgame_plus } from '../game/data/storyNodes';
 import { toGameEvent } from '../game/data/storyNodes';
 
 function startGame() {
@@ -344,5 +344,24 @@ describe('通关 / 破产判定', () => {
     expect(after.gamePhase).toBe('gameOver');
     expect(after.endReason).toBe('healthZero');
     expect(after.activeEvent).toBeNull();
+  });
+
+  it('终局结算选「重新开始」：立即以相同身份/难度/地区开新一局', () => {
+    useGameStore.getState().initNewGame({ identityId: 'student', difficultyId: 'normal', region: 'SEA' });
+    useGameStore.setState({
+      activeEvent: toGameEvent(end_newgame_plus),
+      gamePhase: 'event',
+      player: { ...useGameStore.getState().player, day: 80, gold: 5000 },
+    });
+
+    useGameStore.getState().resolveEvent('restart');
+
+    const after = useGameStore.getState();
+    expect(after.gamePhase).toBe('playing');
+    expect(after.player.day).toBe(1);
+    expect(after.identityId).toBe('student');
+    expect(after.difficultyId).toBe('normal');
+    expect(after.player.currentRegion).toBe('SEA');
+    expect(after.endReason).toBeUndefined();
   });
 });

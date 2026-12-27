@@ -9,6 +9,7 @@ import type {
   RegionId,
   Notification,
   IdentityId,
+  DifficultyId,
   CertId,
   LoanType,
   EmployeeRole,
@@ -910,6 +911,17 @@ export const useGameStore = create<GameStore>((set, get) => ({
         ...newState,
         storyFlags: { ...newState.storyFlags, first_loss: true },
       };
+    }
+
+    // 终局结算选择「按当前配置重新开始」：立即用本局的身份/难度/地区开新一局，
+    // 不再只是写个 flag 然后停在原局里（旧实现点了没有反应）。
+    if (store.activeEvent.id === 'end_newgame_plus' && choiceId === 'restart') {
+      get().initNewGame({
+        identityId: (newState.identityId ?? 'entrepreneur') as IdentityId,
+        difficultyId: (newState.difficultyId ?? 'normal') as DifficultyId,
+        region: newState.player.currentRegion,
+      });
+      return;
     }
 
     // 出售店铺（终局抉择）：净资产 20% 溢价一次性入账，并立即进入结算

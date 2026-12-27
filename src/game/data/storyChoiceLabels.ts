@@ -54,7 +54,7 @@ export const STORY_CHOICE_LABELS: Record<string, Record<string, string>> = {
   },
   end_newgame_plus: {
     continue: '完成结算',
-    restart: '重新开始',
+    restart: '按当前配置重新开始',
   },
 };
 

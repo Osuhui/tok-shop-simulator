@@ -736,7 +736,7 @@ export const end_newgame_plus: StoryNodeDef = {
   id: 'end_newgame_plus',
   act: 4,
   title: '终局结算',
-  description: '这一局经营告一段落：你走完了自己的路线。查看终局报告，或重新开始挑战其他身份与难度。',
+  description: '这一局经营告一段落：你走完了自己的路线。查看终局报告，或按当前身份/难度/地区直接再来一局。',
   choices: [
     {
       id: 'continue',
@@ -746,7 +746,7 @@ export const end_newgame_plus: StoryNodeDef = {
     },
     {
       id: 'restart',
-      text: '重新开始',
+      text: '按当前配置重新开始',
       successRate: 1,
       effects: [{ type: 'flag', id: 'endgame_complete', value: true, description: '完成终局回顾' }],
     },

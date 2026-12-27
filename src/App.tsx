@@ -40,7 +40,13 @@ const App: React.FC = () => {
             useGameStore.setState({ gamePhase: isVictory ? 'victory' : 'gameOver' });
           }}
           onRestart={() => {
-            useGameStore.getState().initNewGame();
+            // 保留本局的身份/难度/地区，避免「新一局」静默变回默认的创业者/UK/标准
+            const st = useGameStore.getState();
+            st.initNewGame({
+              identityId: st.identityId ?? 'entrepreneur',
+              difficultyId: st.difficultyId ?? 'normal',
+              region: st.player.currentRegion,
+            });
           }}
         />
       );
