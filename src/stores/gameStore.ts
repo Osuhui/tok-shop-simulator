@@ -36,7 +36,7 @@ import { getRegionConfig } from '../game/data/regions';
 import { applyUpgrade } from '../game/systems/ShopSystem';
 import { analyzeStock } from '../game/systems/StockAlert';
 import { appendNotification } from '../game/systems/NotificationSystem';
-import { FEATURE_LEVEL, levelRequiredMessage } from '../game/systems/featureGates';
+import { FEATURE_LEVEL, levelRequiredMessage, unlocksAtLevel } from '../game/systems/featureGates';
 import { hireEmployee as hireEmployeeFn } from '../game/systems/EmployeeSystem';
 import { fileTax as fileTaxFn } from '../game/systems/TaxSystem';
 import { startCertificateApplication } from '../game/systems/TaskSystem';
@@ -578,8 +578,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set(newState);
     set(refreshDailyMetrics(get()));
     fxBus.emit('levelup', `⬆️ 升级至 Lv.${newState.player.shopLevel}！`);
-    get().addNotification('店铺升级', `恭喜！店铺已升级至 Lv.${newState.player.shopLevel}`, 'success');
-    return { success: true, message: `已升级至 Lv.${newState.player.shopLevel}` };
+    const unlocked = unlocksAtLevel(newState.player.shopLevel);
+    const unlockText = unlocked.length > 0 ? `！解锁：${unlocked.join('、')}` : '';
+    get().addNotification('店铺升级', `恭喜！店铺已升级至 Lv.${newState.player.shopLevel}${unlockText}`, 'success');
+    return { success: true, message: `已升级至 Lv.${newState.player.shopLevel}${unlockText}` };
   },
 
   // === 税务 ===
@@ -946,6 +948,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
 /** 当日结算/事件分支统一落盘：任何一天结束（含事件日、终局日）都要写自动存档，避免进度回退 */
 function persistDay(state: GameState): void {
   SaveSystem.autoSave(state).catch(() => {});
+}
+
+/** 页面隐藏/关闭时把当前对局状态立即落盘：mid-day 刷新或关标签页也不丢进度 */
+export function flushAutoSave(): void {
+  const store = useGameStore.getState();
+  if (store.gamePhase !== 'playing' && store.gamePhase !== 'event') return;
+  SaveSystem.autoSave(pickGameState(store)).catch(() => {});
 }
 
 function advanceOneDay(

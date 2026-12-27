@@ -163,5 +163,32 @@ describe('店铺升级 ShopSystem', () => {
     const next = applyUpgrade(s);
     expect(next.player.shopLevel).toBe(2);
     expect(next.player.gold).toBeCloseTo(99999 - req.goldCost, 5);
+    // 升级后本等级进度基线重置：刚赚到的累计不再算进新等级，需要再赚一级的量
+    expect(next.player.levelStartRevenue).toBe(next.player.totalRevenue);
+    expect(next.player.levelStartOrders).toBe(next.player.totalOrdersCompleted);
+    expect(canUpgrade({ ...next.player, shopLevel: 2, gold: 99999 }, getUpgradeRequirement(2))).toBe(false);
+  });
+
+  it('挂机攒下巨额累计也不能连点升级：每个等级都要在本等级内新增营收/订单', () => {
+    const base = createTestState();
+    // 老口碑玩家：已累计营收 $50,000、订单 800，刚升到 Lv.2（基线=当前累计）
+    const player = {
+      ...base.player,
+      gold: 999999,
+      shopLevel: 2,
+      totalRevenue: 50000,
+      totalOrdersCompleted: 800,
+      levelStartRevenue: 50000,
+      levelStartOrders: 800,
+    };
+    const req = getUpgradeRequirement(2);
+    expect(canUpgrade(player, req)).toBe(false);
+    // 在本等级内再新增一级的量即可升级
+    const earned = {
+      ...player,
+      totalRevenue: 50000 + req.revenueRequired,
+      totalOrdersCompleted: 800 + req.ordersRequired,
+    };
+    expect(canUpgrade(earned, req)).toBe(true);
   });
 });

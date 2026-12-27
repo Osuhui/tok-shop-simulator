@@ -20,6 +20,22 @@ export const FEATURE_LEVEL = {
   hire: 4,
 } as const;
 
+export const FEATURE_LEVEL_SHORT: Record<keyof typeof FEATURE_LEVEL, string> = {
+  overseasWarehouse: '海外仓采购',
+  affiliate: '达人带货',
+  promotion: '商品促销',
+  campaign: '广告投放',
+  research: '市场调研',
+  hire: '雇佣员工',
+};
+
+/** 升到该等级时解锁的功能名（给升级反馈用；没有则返回空数组） */
+export function unlocksAtLevel(level: number): string[] {
+  return (Object.keys(FEATURE_LEVEL) as Array<keyof typeof FEATURE_LEVEL>)
+    .filter((key) => FEATURE_LEVEL[key] === level)
+    .map((key) => FEATURE_LEVEL_SHORT[key]);
+}
+
 /**
  * 面板级门槛登记在 `BottomNav` 的导航项上（员工/研究/营销），
  * 那里同时负责"需 Lv.N"的展示口径；此处只保留动作级常量，避免两处清单再次分叉。

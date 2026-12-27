@@ -181,3 +181,22 @@ describe('SaveSystem.migrateState', () => {
     expect(cfg.id).toBe('SEA');
   });
 });
+
+describe('SaveSystem.migrateState：本等级进度基线', () => {
+  it('老存档缺 levelStart* 时，以当前累计值当基线，读档后不能立刻连点升级', () => {
+    const raw = legacySave();
+    // 老存档没有 levelStartRevenue / levelStartOrders（TS 类型外字段也缺失）
+    const migrated = migrateState(raw);
+    expect(migrated.player.levelStartRevenue).toBe(migrated.player.totalRevenue);
+    expect(migrated.player.levelStartOrders).toBe(migrated.player.totalOrdersCompleted);
+  });
+
+  it('已有基线的存档不被覆盖', () => {
+    const raw = legacySave();
+    raw.player.levelStartRevenue = 1200;
+    raw.player.levelStartOrders = 3;
+    const migrated = migrateState(raw);
+    expect(migrated.player.levelStartRevenue).toBe(1200);
+    expect(migrated.player.levelStartOrders).toBe(3);
+  });
+});

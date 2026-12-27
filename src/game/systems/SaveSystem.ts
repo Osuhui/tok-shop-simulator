@@ -55,6 +55,14 @@ function normalizeMetricsHistory(raw: MetricHistory | undefined, day: number): M
 /** 把任意历史版本的存档补齐成当前 GameState（缺什么补什么，绝不覆盖已有值） */
 export function migrateState(raw: GameState): GameState {
   const playerState = { ...INITIAL_PLAYER_STATE, ...raw.player };
+  // 老存档没有“本等级进度基线”：把基线设为当前累计值，升级需重新在本等级内赚够营收/订单，
+  // 避免读入旧档后立刻连升五级。
+  if (raw.player?.levelStartRevenue === undefined) {
+    playerState.levelStartRevenue = playerState.totalRevenue ?? 0;
+  }
+  if (raw.player?.levelStartOrders === undefined) {
+    playerState.levelStartOrders = playerState.totalOrdersCompleted ?? 0;
+  }
   const tax = { ...createInitialTax(), ...raw.tax };
   if (raw.tax?.lastPenaltyDay === undefined) {
     const cycle = getTaxRule(playerState.currentRegion).filingCycleDays;

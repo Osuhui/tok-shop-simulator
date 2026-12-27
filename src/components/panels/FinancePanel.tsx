@@ -15,6 +15,7 @@ export const FinancePanel: React.FC<Props> = ({ onClose }) => {
   const employees = useGameStore(s => s.employees);
   const inventory = useGameStore(s => s.inventory);
   useGameStore(s => s.activeRules);
+  const cashLedger = useGameStore(s => s.cashLedger);
   const summary = useCashToday();
   const dailyFixedCost = calculateDailyFixedCost(
     { player, employees, inventory },
@@ -105,6 +106,51 @@ export const FinancePanel: React.FC<Props> = ({ onClose }) => {
           </div>
         </div>
       </div>
+
+      {/* 近期现金流水（已在 store 的 cashLedger 里，报表直接展示） */}
+      {(() => {
+        const entries = (cashLedger ?? []).slice(-12).reverse();
+        const KIND_TEXT: Record<string, string> = {
+          orderRevenue: '订单回款', otherRevenue: '其他收入', refund: '退款', platformFee: '平台佣金',
+          influencerCommission: '达人佣金', shipping: '运费', storage: '仓储', operating: '固定成本',
+          sourcing: '采购', salary: '工资', marketing: '营销', fine: '罚款', certificate: '办证',
+          upgrade: '店铺升级', customerService: '客服', eventExpense: '事件支出', investorShare: '投资分成',
+          otherExpense: '其他支出', loanIn: '贷款到账', loanRepay: '还贷', loanPenalty: '罚息',
+          taxCollected: '代收税金', taxPaid: '缴税',
+        };
+        return (
+          <div className="bg-slate-800/50 rounded-lg p-4 mb-4">
+            <h4 className="text-sm text-slate-400 mb-2">🧾 近期流水（最近 12 笔，账本保留近 3 天）</h4>
+            {entries.length === 0 ? (
+              <p className="text-xs text-slate-500">暂无流水。</p>
+            ) : (
+              <div className="space-y-1 text-xs">
+                {(() => {
+                  const seen = new Map<string, number>();
+                  return entries.map((e) => {
+                    const base = `${e.day}|${e.kind}|${e.label ?? ''}|${e.amount}`;
+                    const n = (seen.get(base) ?? 0) + 1;
+                    seen.set(base, n);
+                    const key = `${base}|${n}`;
+                    return (
+                      <div key={key} className="flex justify-between gap-2">
+                        <span className="text-slate-500 shrink-0">Day {e.day}</span>
+                        <span className="text-slate-300 flex-1 truncate">
+                          {KIND_TEXT[e.kind] ?? e.kind}
+                          {e.label ? ` · ${e.label}` : ''}
+                        </span>
+                        <span className={e.amount >= 0 ? 'text-emerald-400 shrink-0' : 'text-red-400 shrink-0'}>
+                          {e.amount >= 0 ? '+' : '−'}${Math.abs(e.amount).toFixed(2)}
+                        </span>
+                      </div>
+                    );
+                  });
+                })()}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* 现金流警告 */}
       {player.gold < 500 && (

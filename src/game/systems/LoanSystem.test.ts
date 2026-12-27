@@ -104,3 +104,35 @@ describe('loanProcessor 难度接线（宽限 + 罚息倍率）', () => {
     expect(recovered.player.healthScore).toBeCloseTo(0.8, 5);
   });
 });
+
+describe('loanDueReminderProcessor 到期提醒', () => {
+  const make = (dueDay: number) =>
+    createTestState({
+      difficultyId: 'normal',
+      loans: [overdueLoan({ dueDay, repayAmount: 6500 })],
+      player: { ...createTestState().player, gold: 8000 },
+    });
+
+  it('到期前 3 天和 1 天各提醒一次，中间不重复', () => {
+    const due = 20;
+    const day3 = runDay(make(due), due - 3);
+    expect(day3.state.notifications.some((n) => n.id === `loan-due-L1-${due - 3}`)).toBe(true);
+    expect(day3.state.notifications.some((n) => n.type === 'info' && n.title.includes('贷款到期提醒'))).toBe(true);
+
+    const day2 = runDay(day3.state, due - 2);
+    expect(day2.state.notifications.some((n) => n.id === `loan-due-L1-${due - 2}`)).toBe(false);
+
+    const day1 = runDay(day2.state, due - 1);
+    const warn = day1.state.notifications.find((n) => n.id === `loan-due-L1-${due - 1}`);
+    expect(warn?.type).toBe('warning');
+    expect(warn?.message).toContain('明天到期');
+    expect(warn?.message).toContain('6500.00');
+  });
+
+  it('已到期/逾期或离到期还很远时不发提醒', () => {
+    const s = make(20);
+    expect(runDay(s, 10).state.notifications.some((n) => n.title.includes('贷款到期提醒'))).toBe(false);
+    expect(runDay(s, 20).state.notifications.some((n) => n.title.includes('贷款到期提醒'))).toBe(false);
+    expect(runDay(s, 25).state.notifications.some((n) => n.title.includes('贷款到期提醒'))).toBe(false);
+  });
+});

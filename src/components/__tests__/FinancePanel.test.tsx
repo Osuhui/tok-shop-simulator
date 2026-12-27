@@ -47,3 +47,37 @@ describe('FinancePanel 待回款', () => {
     expect(screen.queryByText('暂无待回款订单')).not.toBeInTheDocument();
   });
 });
+
+describe('FinancePanel 近期流水', () => {
+  beforeEach(() => {
+    useGameStore.setState(createTestState({
+      player: { ...createTestState().player, day: 10, gold: 10000 },
+      cashLedger: [],
+    }));
+  });
+
+  it('有流水时按时间倒序显示科目与金额', () => {
+    useGameStore.setState(createTestState({
+      player: { ...createTestState().player, day: 10, gold: 10000 },
+      cashLedger: [
+        { day: 9, kind: 'sourcing', amount: -500, label: 'Stan-Up' },
+        { day: 10, kind: 'orderRevenue', amount: 320 },
+        { day: 10, kind: 'upgrade', amount: -600, label: '升级 Lv.3' },
+      ],
+    }));
+
+    render(<FinancePanel onClose={() => {}} />);
+
+    expect(screen.getByText(/近期流水/)).toBeInTheDocument();
+    expect(screen.getByText(/采购 · Stan-Up/)).toBeInTheDocument();
+    expect(screen.getByText(/订单回款/)).toBeInTheDocument();
+    expect(screen.getByText(/店铺升级 · 升级 Lv.3/)).toBeInTheDocument();
+    expect(screen.getByText('−$600.00')).toBeInTheDocument();
+    expect(screen.getByText('+$320.00')).toBeInTheDocument();
+  });
+
+  it('没有流水时显示空态', () => {
+    render(<FinancePanel onClose={() => {}} />);
+    expect(screen.getByText('暂无流水。')).toBeInTheDocument();
+  });
+});

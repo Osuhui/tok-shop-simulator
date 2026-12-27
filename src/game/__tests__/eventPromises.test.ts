@@ -114,3 +114,20 @@ describe('随机事件承诺与效果一致', () => {
     expect(two.player.gold).toBeCloseTo(6000, 2);
   });
 });
+
+describe('随机事件不做「无风险恒优」选项', () => {
+  it('平台首页推荐：全力备货是有代价的赌注（成功率 < 1 且有失败后果）', () => {
+    const c = choice('evt_platform_feature', 'prepare_stock');
+    expect(c.successRate).toBeLessThan(1);
+    expect(c.failEffects.length).toBeGreaterThan(0);
+    expect(c.text).toContain('70%');
+  });
+
+  it('汇率利好：落袋为安 vs 赌继续涨，两者风险不同', () => {
+    const safe = choice('evt_currency_boost', 'cash_out');
+    const gamble = choice('evt_currency_boost', 'wait_normal');
+    expect(safe.successRate).toBe(1);
+    expect(gamble.successRate).toBeLessThan(1);
+    expect(gamble.text).toContain('65%');
+  });
+});

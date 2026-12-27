@@ -5,6 +5,7 @@ import type { GameState, Loan, LoanType } from '../types';
 import type { DayProcessor } from '../engine/DayProcessor';
 import { addCash, round2 } from '../engine/cash';
 import { gracePeriodDays, penaltyMultiplier } from './OpeningSystem';
+import { appendNotification } from './NotificationSystem';
 
 interface LoanProduct {
   type: LoanType;
@@ -93,6 +94,41 @@ export function repayLoan(state: GameState, loanId: string): { state: GameState;
     ),
   };
 }
+
+/** 到期前提醒的天数窗口：dueDay - day 落在 (0, LOAN_DUE_REMIND_DAYS] 内 */
+export const LOAN_DUE_REMIND_DAYS = 3;
+
+/** 即将到期（尚未逾期）的贷款：欠款记录里提醒玩家一次，避免忘了还款掉健康分 */
+export const loanDueReminderProcessor: DayProcessor = (ctx) => {
+  const { state, day } = ctx;
+  const grace = gracePeriodDays(state);
+  let next = state;
+  for (const loan of state.loans) {
+    const daysLeft = loan.dueDay - day;
+    if (daysLeft <= 0 || daysLeft > LOAN_DUE_REMIND_DAYS) continue;
+    // 只在“还剩 3 天”和“还剩 1 天”各提醒一次，避免天天弹
+    if (daysLeft !== LOAN_DUE_REMIND_DAYS && daysLeft !== 1) continue;
+    const title = `⏰ 贷款到期提醒：${loan.id}`;
+    const text =
+      daysLeft === 1
+        ? `贷款 ${loan.id} 明天到期，应还 $${loan.repayAmount.toFixed(2)}（当前现金 $${state.player.gold.toFixed(2)}）。` +
+          (grace > 0 ? `到期后宽限 ${grace} 天。` : '到期隔天起算逾期。')
+        : `贷款 ${loan.id} 还有 ${daysLeft} 天到期（Day ${loan.dueDay}），应还 $${loan.repayAmount.toFixed(2)}。`;
+    next = {
+      ...next,
+      notifications: appendNotification(next.notifications, {
+        id: `loan-due-${loan.id}-${day}`,
+        title,
+        message: text,
+        type: daysLeft === 1 ? 'warning' : 'info',
+        timestamp: Date.now(),
+        day,
+        read: false,
+      }),
+    };
+  }
+  return next === state ? ctx : { ...ctx, state: next };
+};
 
 export const MAX_LOAN_HEALTH_PENALTY = 1.5;
 export const DAILY_LOAN_HEALTH_PENALTY = 0.3;

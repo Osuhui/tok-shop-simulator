@@ -20,7 +20,7 @@ import { reputationProcessor } from '../systems/ReputationSystem';
 import { employeeProcessor } from '../systems/EmployeeSystem';
 import { customerServiceProcessor } from '../systems/CustomerInteractionSystem';
 import { marketingProcessor } from '../systems/MarketingSystem';
-import { loanProcessor, getOverdueLoans } from '../systems/LoanSystem';
+import { loanProcessor, loanDueReminderProcessor, getOverdueLoans } from '../systems/LoanSystem';
 import { sourcingProcessor } from '../systems/SourcingTrendSystem';
 import { achievementProcessor } from '../systems/AchievementSystem';
 import { cleanupExpiredInsights } from '../systems/MarketResearchSystem';
@@ -216,6 +216,7 @@ export const DAY_PROCESSORS: DayProcessor[] = [
   customerServiceProcessor,
   marketingProcessor,
   loanProcessor,
+  loanDueReminderProcessor,
   advanceCertificatesProcessor,
   onboardingRewardProcessor,
   storyDirectorProcessor,

@@ -4,6 +4,7 @@ import { RingProgress } from './widgets';
 import { formatGold } from '../../../utils/format';
 import { estimateDaysToNetWorth } from '../../../game/engine/projection';
 import { getLevelUpRequirement } from '../../../game/engine/formulas';
+import { getLevelProgress } from '../../../game/systems/ShopSystem';
 import type { GameGoal, PlayerState } from '../../../game/types';
 
 interface Props {
@@ -81,8 +82,9 @@ const EtaRow: React.FC<{
   const worthRatio = goal.netWorth > 0 ? netWorth / goal.netWorth : 0;
   const bottleneck = worthRatio < levelRatio ? '净资产' : '店铺等级';
   const req = getLevelUpRequirement(player.shopLevel);
-  const needsRevenue = Math.max(0, req.revenueRequired - player.totalRevenue);
-  const needsOrders = Math.max(0, req.ordersRequired - player.totalOrdersCompleted);
+  const levelProgress = getLevelProgress(player);
+  const needsRevenue = Math.max(0, req.revenueRequired - levelProgress.revenue);
+  const needsOrders = Math.max(0, req.ordersRequired - levelProgress.orders);
 
   return (
     <div className="mt-3 pt-3 border-t border-slate-700/30 text-xs space-y-1.5">
@@ -91,7 +93,7 @@ const EtaRow: React.FC<{
         <span className="text-amber-400">瓶颈：{bottleneck}</span>
       </div>
       <p className="text-slate-500">
-        下次升级差：营收 {formatGold(needsRevenue)} · 订单 {needsOrders} 单 · 金币 {formatGold(req.goldCost)}
+        下次升级差（本等级内新增）：营收 {formatGold(needsRevenue)} · 订单 {needsOrders} 单 · 金币 {formatGold(req.goldCost)}
       </p>
     </div>
   );

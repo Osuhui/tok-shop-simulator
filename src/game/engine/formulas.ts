@@ -237,9 +237,12 @@ export function getLevelUpRequirement(currentLevel: number): {
   ordersRequired: number;
   goldCost: number;
 } {
+  // 营收/订单要求是「本等级周期内新增量」（ShopSystem 用 totalRevenue - levelStartRevenue 比较），
+  // 原来写成 currentLevel * 3000 的累计门槛会出现“挂机 60 天后一天连升五级”的串门。
+  // 每级新增 3000 / 50 单，与旧的累计梯度（3000/级、50 单/级）节奏一致。
   return {
-    revenueRequired: currentLevel * 3000,
-    ordersRequired: currentLevel * 50,
+    revenueRequired: 3000,
+    ordersRequired: 50,
     // Lv1-3 保持线性费用，Lv4 起追加二次项，拉开高等级升级门槛。
     goldCost: currentLevel * 300 + Math.max(0, currentLevel - 3) * currentLevel * 150,
   };

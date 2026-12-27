@@ -99,12 +99,14 @@ p();
 
 p('## 店铺升级（当前最高 Lv.' + MAX_SHOP_LEVEL + '）');
 p();
-p('| 当前等级 | 需累计营收 | 需完成订单 | 升级金币 |');
+p('| 当前等级 | 本等级需新增营收 | 本等级需新增订单 | 升级金币 |');
 p('|---|---|---|---|');
 for (let lv = 1; lv < MAX_SHOP_LEVEL; lv++) {
   const r = getUpgradeRequirement(lv);
   p(`| Lv.${lv} | $${r.revenueRequired.toLocaleString()} | ${r.ordersRequired} | $${r.goldCost} |`);
 }
+p();
+p('> 营收/订单进度按“本等级周期内新增量”计算（升级后基线重置为当前累计），防止挂机后一次性连点升级。');
 p();
 
 const out = 'docs/design/Balance_Table.md';

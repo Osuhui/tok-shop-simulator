@@ -88,3 +88,28 @@ describe('DashboardPanel', () => {
     expect(screen.queryByText(/库存|在库|可售/i)).toBeTruthy();
   });
 });
+
+describe('DashboardPanel 净资产与负债常显', () => {
+  beforeEach(() => {
+    useGameStore.setState(createTestState());
+  });
+
+  it('始终显示净资产口径；有贷款时显示负债总额与最近到期日', () => {
+    useGameStore.setState({
+      player: { ...createTestState().player, day: 10, gold: 5000 },
+      loans: [
+        { id: 'L1', type: 'payday', principal: 2000, repayAmount: 2600, dueDay: 15, takenDay: 5 },
+        { id: 'L2', type: 'bank', principal: 1000, repayAmount: 1100, dueDay: 12, takenDay: 2 },
+      ],
+    });
+    render(<DashboardPanel onClose={() => {}} />);
+    expect(screen.getByText(/净资产/)).toBeInTheDocument();
+    expect(screen.getByText(/负债：共 2 笔、应还 \$3700\.00/)).toBeInTheDocument();
+    expect(screen.getByText(/L2 将于 Day 12 到期/)).toBeInTheDocument();
+  });
+
+  it('没有贷款时不显示负债条', () => {
+    render(<DashboardPanel onClose={() => {}} />);
+    expect(screen.queryByText(/负债：共/)).not.toBeInTheDocument();
+  });
+});

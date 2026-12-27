@@ -13,11 +13,12 @@ import { getProduct } from '../data/products';
 import { getRegionConfig } from '../data/regions';
 
 describe('formulas', () => {
-  it('getLevelUpRequirement：Lv1-2 营收、订单与金币线性增长', () => {
+  it('getLevelUpRequirement：每级新增营收/订单固定，升级金币随等级增长', () => {
     const r1 = getLevelUpRequirement(1);
     const r2 = getLevelUpRequirement(2);
-    expect(r2.revenueRequired).toBe(r1.revenueRequired * 2);
-    expect(r2.ordersRequired).toBe(r1.ordersRequired * 2);
+    // 营收/订单是“本等级周期内新增量”，不随等级放大；否则挂机到高累计后会连点升级
+    expect(r2.revenueRequired).toBe(r1.revenueRequired);
+    expect(r2.ordersRequired).toBe(r1.ordersRequired);
     expect(r2.goldCost).toBe(r1.goldCost * 2);
   });
 

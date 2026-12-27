@@ -91,6 +91,10 @@ export interface PlayerState {
   totalOrdersCompleted: number;
   totalRevenue: number;
   totalFines: number;
+  /** 进入当前等级那一刻的累计营收基线（升级进度按“本等级新增”计算，防止挂机后连点升级） */
+  levelStartRevenue: number;
+  /** 进入当前等级那一刻的累计完成订单基线 */
+  levelStartOrders: number;
 }
 
 // ============================================================
@@ -702,6 +706,8 @@ export const INITIAL_PLAYER_STATE: PlayerState = {
   totalOrdersCompleted: 0,
   totalRevenue: 0,
   totalFines: 0,
+  levelStartRevenue: 0,
+  levelStartOrders: 0,
 };
 
 /** 关系账本初始值（5 方 × trust=0 / 空标签）——开局、存档补全、测试夹具共用一份定义 */

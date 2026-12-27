@@ -5,6 +5,7 @@ import { Button } from '../ui/Button';
 import { useGameStore } from '../../stores/gameStore';
 import { useUIStore } from '../../stores/uiStore';
 import { getLevelUpRequirement } from '../../game/engine/formulas';
+import { canUpgrade, getLevelProgress } from '../../game/systems/ShopSystem';
 import { RegionSystem } from '../../game/systems/RegionSystem';
 import { formatGold } from '../../utils/format';
 import { REGIONS } from '../../game/data/regions';
@@ -20,6 +21,8 @@ export const ShopPanel: React.FC<Props> = ({ onClose }) => {
   const addToast = useUIStore(s => s.addToast);
 
   const levelReq = getLevelUpRequirement(player.shopLevel);
+  const levelProgress = getLevelProgress(player);
+  const canUpgradeNow = canUpgrade(player, levelReq);
   const unlockable = RegionSystem.checkUnlockable(player);
 
   const allRegions: RegionId[] = ['SEA', 'UK', 'US'];
@@ -47,22 +50,22 @@ export const ShopPanel: React.FC<Props> = ({ onClose }) => {
           <div className="space-y-3">
             <div>
               <div className="flex justify-between text-xs text-slate-500 mb-1">
-                <span>累计营收</span>
-                <span>{formatGold(player.totalRevenue)} / {formatGold(levelReq.revenueRequired)}</span>
+                <span>本等级新增营收</span>
+                <span>{formatGold(levelProgress.revenue)} / {formatGold(levelReq.revenueRequired)}</span>
               </div>
               <ProgressBar
-                value={Math.min(player.totalRevenue / levelReq.revenueRequired, 1)}
+                value={Math.min(levelProgress.revenue / levelReq.revenueRequired, 1)}
                 max={1}
                 color="#22c55e"
               />
             </div>
             <div>
               <div className="flex justify-between text-xs text-slate-500 mb-1">
-                <span>累计完成订单</span>
-                <span>{player.totalOrdersCompleted} / {levelReq.ordersRequired}</span>
+                <span>本等级新增订单</span>
+                <span>{levelProgress.orders} / {levelReq.ordersRequired}</span>
               </div>
               <ProgressBar
-                value={Math.min(player.totalOrdersCompleted / levelReq.ordersRequired, 1)}
+                value={Math.min(levelProgress.orders / levelReq.ordersRequired, 1)}
                 max={1}
                 color="#3b82f6"
               />
@@ -71,11 +74,7 @@ export const ShopPanel: React.FC<Props> = ({ onClose }) => {
               <span className="text-xs text-slate-500">升级费用：{formatGold(levelReq.goldCost)}</span>
               <Button
                 size="sm"
-                disabled={
-                  player.totalRevenue < levelReq.revenueRequired ||
-                  player.totalOrdersCompleted < levelReq.ordersRequired ||
-                  player.gold < levelReq.goldCost
-                }
+                disabled={!canUpgradeNow}
               onClick={() => {
                 const res = upgradeShop();
                 addToast(res.message, res.success ? 'success' : 'warning');

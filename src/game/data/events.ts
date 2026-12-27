@@ -317,18 +317,20 @@ export const EVENTS: GameEvent[] = [
     choices: [
       {
         id: 'prepare_stock',
-        text: 'A. 提前备货、全员加班接住流量（垫付加班费 $200，额外收入 $1200）',
-        successRate: 1.0,
+        text: 'A. 提前备货、全员加班接住流量（垫付加班费 $200；70% 接住：额外收入 $1200、声誉 +15；30% 没接住：加班费打水漂）',
+        successRate: 0.7,
         cost: 200,
         successEffects: [
           { type: 'reputation', target: 'player', value: 15, description: '声誉 +15' },
           { type: 'gold', target: 'player', value: 1200, description: '推荐期额外收入 $1200' },
         ],
-        failEffects: [],
+        failEffects: [
+          { type: 'reputation', target: 'player', value: 2, description: '流量没接住，只小幅涨粉（声誉 +2）' },
+        ],
       },
       {
         id: 'no_action',
-        text: 'B. 不做额外准备',
+        text: 'B. 不做额外准备（稳妥拿到推荐期基础流量）',
         successRate: 1.0,
         successEffects: [
           { type: 'reputation', target: 'player', value: 5, description: '小幅增长' },
@@ -352,19 +354,19 @@ export const EVENTS: GameEvent[] = [
     choices: [
       {
         id: 'cash_out',
-        text: 'A. 提前回笼资金（加速回款 $1000）',
+        text: 'A. 提前结汇锁定汇率（立刻落袋 $1000 汇率红利，不赌后续走势）',
         successRate: 1.0,
         successEffects: [
-          { type: 'gold', target: 'player', value: 1050, description: '汇率优势 +$1050' },
+          { type: 'gold', target: 'player', value: 1000, description: '锁定汇率收益 +$1000' },
         ],
         failEffects: [],
       },
       {
         id: 'wait_normal',
-        text: 'B. 正常结算',
-        successRate: 1.0,
+        text: 'B. 等自然结算，赌汇率继续涨（65% 再涨 +$1200；35% 回落，没有额外收益）',
+        successRate: 0.65,
         successEffects: [
-          { type: 'gold', target: 'player', value: 200, description: '小幅汇率收益 +$200' },
+          { type: 'gold', target: 'player', value: 1200, description: '汇率继续上涨 +$1200' },
         ],
         failEffects: [],
       },

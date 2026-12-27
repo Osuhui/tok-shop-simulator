@@ -70,6 +70,12 @@ export const DashboardPanel: React.FC<Props> = ({ onClose }) => {
 
   const pendingOrders = orders.filter((o) => o.status === 'pending').length;
   const overdueLoans = getOverdueLoans({ loans, difficultyId }, player.day);
+  const totalDebt = loans.reduce((sum, l) => sum + l.repayAmount, 0);
+  const nextLoanDue = loans.reduce<{ id: string; dueDay: number; repayAmount: number } | null>((soon, l) => {
+    if (l.dueDay < player.day) return soon;
+    return !soon || l.dueDay < soon.dueDay ? { id: l.id, dueDay: l.dueDay, repayAmount: l.repayAmount } : soon;
+  }, null);
+  const daysToLoanDue = nextLoanDue ? nextLoanDue.dueDay - player.day : null;
   const receivables = summarizeReceivables(useGameStore.getState());
   const shippedOrders = orders.filter((o) => o.status === 'shipped' || o.status === 'inTransit').length;
   const region = REGIONS[player.currentRegion];
@@ -148,6 +154,52 @@ export const DashboardPanel: React.FC<Props> = ({ onClose }) => {
           {todayRevenue === 0 && (
             <p className="text-[11px] text-slate-400 mt-1">今天营收为零不代表没生意，先在「物流」发货，回款日再查看现金。</p>
           )}
+        </div>
+      )}
+
+      {/* 净资产口径常显：让玩家知道“现金”不等于“资产”，目标看的是净资产 */}
+      <div className="glass-panel mb-4 flex flex-wrap items-center justify-between gap-2 border-emerald-500/25 bg-emerald-500/5 p-3 text-xs">
+        <span className="text-emerald-300">
+          📊 净资产 <b>${netWorth.toFixed(2)}</b>（现金 + 货值 + 在途应收 − 负债）
+        </span>
+        {goal && (
+          <span className="text-slate-400">
+            目标：Day {goal.day} · Lv.{goal.shopLevel} · ${goal.netWorth.toLocaleString()}（净资产完成{' '}
+            {goal.netWorth > 0 ? Math.min(100, Math.round((netWorth / goal.netWorth) * 100)) : 100}%）
+          </span>
+        )}
+      </div>
+
+      {/* 负债常显：与「在途应收」并列，让净资产 = 现金 + 应收 − 负债 一眼可算 */}
+      {loans.length > 0 && (
+        <div
+          className={`glass-panel mb-4 p-3 ${
+            daysToLoanDue !== null && daysToLoanDue <= 3
+              ? 'border-rose-500/40 bg-rose-500/5'
+              : 'border-amber-500/25 bg-amber-500/5'
+          }`}
+        >
+          <p className="text-xs text-amber-200">
+            🏦 负债：共 {loans.length} 笔、应还 ${totalDebt.toFixed(2)}
+            {nextLoanDue && daysToLoanDue !== null && (
+              <>
+                ；最近一笔 {nextLoanDue.id} 将于 Day {nextLoanDue.dueDay} 到期
+                （{daysToLoanDue === 0 ? '今天' : `${daysToLoanDue} 天后`}，应还 ${nextLoanDue.repayAmount.toFixed(2)}）
+              </>
+            )}
+            。
+          </p>
+          {daysToLoanDue !== null && daysToLoanDue <= 3 && (
+            <p className="text-[11px] text-rose-300/80 mt-1">
+              逾期会按日计罚息并扣健康分。现金够就先还款，不够先发货回款或借新还旧。
+            </p>
+          )}
+          <button
+            onClick={() => setActivePanel('loans')}
+            className="text-xs text-amber-300 underline underline-offset-2 hover:text-amber-200 mt-1"
+          >
+            打开贷款面板
+          </button>
         </div>
       )}
 
