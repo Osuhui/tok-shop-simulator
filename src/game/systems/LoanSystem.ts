@@ -113,7 +113,9 @@ export function getRemainingLoanHealthPenalty(loan: Loan): number {
 }
 
 /** 每日检查：逾期贷款产生罚息并扣健康分；两项惩罚分别封顶，避免长期锁死。
- *  难度接线：宽限期 gracePeriodDays 内不算逾期；日罚息 = 本金 3% × penaltyMultiplier。 */
+ *  难度接线：宽限期 gracePeriodDays 内不算逾期；日罚息 = 本金 3% × penaltyMultiplier。
+ *  记账口径：罚息只计入应还金额（repayAmount），还款时一次性随本金结清，**不再每日扣现**，
+ *  否则同日"现金扣一笔 + 应还加一笔"会把罚息收两遍。 */
 export const loanProcessor: DayProcessor = (ctx) => {
   const penaltyMult = penaltyMultiplier(ctx.state);
   const overdue = getOverdueLoans(ctx.state, ctx.day);
@@ -141,9 +143,6 @@ export const loanProcessor: DayProcessor = (ctx) => {
         healthScore: Math.max(0, round2(state.player.healthScore - appliedHealthPenalty)),
       },
     };
-    if (penalty > 0) {
-      state = addCash(state, -penalty, 'loanPenalty', { day: ctx.day, label: loan.id });
-    }
   }
   return { ...ctx, state };
 };

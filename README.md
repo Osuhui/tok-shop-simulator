@@ -72,6 +72,6 @@ Data (game/data/)        ← 声明式内容：商品 / 达人 / 事件 / 证件
 
 ## 已知限制
 
-- 难度只做过首轮标定（见[标定报告](docs/analysis/Balance_Calibration_2026-11-04.md)）：hard 挂机约 50%、主动经营约 75% 通关，仍需真人数据复核；营销投放的边际收益偏低（投多投少单量一样），待设计侧处理；
+- 难度只做过无头标定（见[标定报告](docs/analysis/Balance_Calibration_2026-11-04.md)与 [Round 16 报告](docs/playtest/PLAYTEST_ROUND16_STORY_ARC_2026-12-27.md)）：hard 挂机 0%、主动 100%（每格 4 局固定种子），easy/normal 各策略均可通关，仍需真人数据复核；营销投放的边际收益待复查；
 - Capacitor 只有配置，未生成 `android/`、`ios/` 原生工程；
 - 3D 场景为示意性办公室，不含经营可视化。

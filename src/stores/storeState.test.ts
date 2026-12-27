@@ -240,6 +240,46 @@ describe('Store 现金账本与持久化', () => {
     useGameStore.getState().resolveEvent('pay');
 
     expect(useGameStore.getState().storyFlags.first_loss).toBe(true);
+    expect(useGameStore.getState().todayExpenses).toBe(100);
+    expect(useGameStore.getState().metricsHistory?.days).toEqual([1]);
+    expect(useGameStore.getState().metricsHistory?.expense).toEqual([100]);
+  });
+
+  it('手动营销支出立即进入当日指标，不重复追加日期', () => {
+    const state = useGameStore.getState();
+    useGameStore.setState({
+      ...createTestState({
+        player: { ...state.player, shopLevel: 5, day: 10, gold: 10_000 },
+      }),
+    });
+
+    const result = useGameStore.getState().startCampaign('ads', 100);
+    const after = useGameStore.getState();
+
+    expect(result.success).toBe(true);
+    expect(after.todayExpenses).toBe(100);
+    expect(after.metricsHistory?.days).toEqual([10]);
+    expect(after.metricsHistory?.expense).toEqual([100]);
+  });
+
+  it('健康预警只归因今日实际扣分的贷款', () => {
+    const state = useGameStore.getState();
+    useGameStore.setState(createTestState({
+      player: { ...state.player, day: 17, healthScore: 3.1 },
+      loans: [
+        { id: 'capped', type: 'payday', principal: 5000, repayAmount: 6500, dueDay: 10, takenDay: 0, healthPenalty: 1.5 },
+        { id: 'active', type: 'payday', principal: 5000, repayAmount: 6500, dueDay: 10, takenDay: 0 },
+      ],
+      notifications: [],
+    }));
+
+    useGameStore.getState().skipToNextDay();
+    const warning = useGameStore.getState().notifications.find(
+      (notification) => notification.title === '⚠️ 健康分警告',
+    );
+
+    expect(warning?.message).toContain('贷款 active 今日健康 -0.3');
+    expect(warning?.message).not.toContain('贷款 capped');
   });
 
   it('手动存档保留库存预警节流日期', async () => {
@@ -301,5 +341,63 @@ describe('Store 调价边界', () => {
 
     expect(result.success).toBe(true);
     expect(useGameStore.getState().inventory[0].sellingPrice).toBe(range.max);
+  });
+
+  it('现金不足时不能申报缴税：不会把金币扣成负数', () => {
+    const base = useGameStore.getState();
+    useGameStore.setState({
+      player: { ...base.player, gold: 100 },
+      tax: { ...base.tax, taxOwed: 5000 },
+    });
+
+    const result = useGameStore.getState().fileTax();
+    const after = useGameStore.getState();
+
+    expect(result.success).toBe(false);
+    expect(result.message).toContain('现金不足');
+    expect(after.player.gold).toBe(100);
+    expect(after.tax.taxOwed).toBe(5000);
+  });
+});
+
+describe('非 playing 阶段写操作统一拦截', () => {
+  beforeEach(() => {
+    startGame();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('事件/结算阶段禁止采购、调价、上架、发货，金币与订单不变', () => {
+    const base = useGameStore.getState();
+    useGameStore.setState({
+      ...createTestState({
+        player: { ...base.player, day: 10, gold: 5000 },
+        inventory: [{
+          productId: 'prod_stanup_cup',
+          quantity: 5,
+          inboundQuantity: 0,
+          warehouseType: 'self',
+          isListed: true,
+          sellingPrice: 30,
+        }],
+        orders: [makeTestOrder({
+          orderId: 'O-1',
+          productId: 'prod_stanup_cup',
+          quantity: 1,
+          status: 'pending',
+          shippingType: 'self',
+        })],
+      }),
+      gamePhase: 'event',
+    });
+    const gold = useGameStore.getState().player.gold;
+
+    expect(useGameStore.getState().purchaseProduct('prod_stanup_cup', 1, 'self').success).toBe(false);
+    expect(useGameStore.getState().updateSellingPrice('prod_stanup_cup', 'self', 35).success).toBe(false);
+    expect(useGameStore.getState().checkAndListProduct('prod_stanup_cup', '测试标题').passed).toBe(false);
+    expect(useGameStore.getState().shipOrder('O-1').success).toBe(false);
+    expect(useGameStore.getState().player.gold).toBe(gold);
+    expect(useGameStore.getState().orders[0].status).toBe('pending');
   });
 });

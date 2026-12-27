@@ -3,6 +3,7 @@
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { migrateState, CURRENT_VERSION } from './SaveSystem';
+import { checkAudit } from './TaxSystem';
 import type { GameState } from '../types';
 
 /** 模拟 2.0.0 时代的最小存档：没有账本、没有 goal、tax 缺 latePenalty */
@@ -119,6 +120,50 @@ describe('SaveSystem.migrateState', () => {
 
     expect(migrated.metricsHistory?.days).toEqual([40, 41, 42]);
     expect(raw.metricsHistory.days).toBeUndefined();
+  });
+
+  it('旧指标窗口缺 orders 数组时会被补零对齐，且后续刷新不抛错', async () => {
+    const raw = legacySave();
+    raw.metricsHistory = {
+      days: [40, 41],
+      netWorth: [500, 480],
+      revenue: [100, 200],
+      expense: [120, 180],
+    } as GameState['metricsHistory'];
+
+    const migrated = migrateState(raw);
+    expect(migrated.metricsHistory?.orders).toEqual([0, 0]);
+
+    const { refreshDailyMetrics } = await import('./MetricsSystem');
+    const refreshed = refreshDailyMetrics(migrated);
+    expect(refreshed.metricsHistory.days).toEqual([40, 41, 42]);
+  });
+
+  it('旧订单缺少 createdAt 时回填 0，不会被误算成今日新单', async () => {
+    const raw = legacySave();
+    delete (raw.orders[0] as Partial<typeof raw.orders[0]>).createdAt;
+
+    const migrated = migrateState(raw);
+    expect(migrated.orders[0].createdAt).toBe(0);
+
+    const { refreshDailyMetrics } = await import('./MetricsSystem');
+    expect(refreshDailyMetrics(migrated).todayOrdersCount).toBe(0);
+  });
+
+  it('旧存档缺少 lastPenaltyDay 时按已发生滞纳金校准，避免当前周期重复补扣', () => {
+    const raw = legacySave();
+    raw.tax = {
+      taxOwed: 1100,
+      lastFilingDay: 0,
+      vatRegistered: false,
+      auditRisk: 0.25,
+      lastAuditDay: 0,
+      latePenalty: 100,
+    };
+
+    const migrated = migrateState(raw);
+    expect(migrated.tax.lastPenaltyDay).toBe(30);
+    expect(checkAudit(migrated, 31).state.tax.taxOwed).toBe(1100);
   });
 
   it('旧存档中的极端售价会被重置为建议价，避免污染净资产', () => {

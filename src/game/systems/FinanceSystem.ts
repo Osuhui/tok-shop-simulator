@@ -23,6 +23,7 @@ import { isShopOpen } from './OpeningSystem';
 import { buildAvailableStock, reserveStock } from './InventorySystem';
 import { addCash, ledgerForDay, summarizeLedger, round2 } from '../engine/cash';
 import { getTaxRule } from '../data/taxRules';
+import { computeNetWorth } from '../engine/valuation';
 import { getActiveRuleMults } from '../engine/StoryDirector';
 import { getActiveBuffMults } from './MarketResearchSystem';
 
@@ -82,7 +83,7 @@ export const FinanceSystem = {
       (o) => o.status === 'delivered' && o.expectedPaymentDay <= day && !o.paid,
     );
 
-    // --- 货到付款拒收：COD 订单在签收环节有一定概率被拒（不产生回款，商品按退货处理）---
+    // --- 货到付款拒收：COD 订单在签收环节有一定概率被拒（不产生回款；已发出的商品视为拒收损耗，不回补库存也不退款）---
     const rejectedIds = new Set<string>();
     for (const o of settledOrders) {
       if (o.isCOD && Math.random() < region.codRejectRate) {
@@ -91,6 +92,9 @@ export const FinanceSystem = {
     }
 
     // --- 回款（含代收税金）---
+    // 口径：售价 totalAmount 不含税，税额 taxAmount 随回款一并收取并形成代收负债 taxOwed。
+    // 注意：下方退款只退 totalAmount、不冲减 taxCollected/taxOwed —— 代收的税仍由商家代缴给税局，
+    // 商家最终净损失是"货 + 退给顾客的货款"，而不是税；这是现金制下刻意保留的口径。
     let paymentReceived = 0;
     let taxCollected = 0;
     for (const o of settledOrders) {
@@ -319,11 +323,21 @@ export function getPromotionBoost(discountPercent: number): number {
 }
 
 export function applyInvestorShare(state: GameState, day: number): GameState {
-  if (state.pact?.kind !== 'investor') return state;
+  const pact = state.pact;
+  if (!pact || pact.kind === 'exclusive' || pact.kind === 'sold' || !pact.share) return state;
   const summary = summarizeLedger(ledgerForDay(state, day));
   if (summary.netProfit <= 0) return state;
-  const investorShare = round2(summary.netProfit * (state.pact.share ?? 0.3));
-  return addCash(state, -investorShare, 'investorShare', { day, label: '融资利润分成' });
+  const share = round2(summary.netProfit * pact.share);
+  const label = pact.kind === 'investor' ? '融资利润分成' : '合伙人利润分成';
+  return addCash(state, -share, 'investorShare', { day, label });
+}
+
+/** 出售店铺：把净资产的 20% 溢价一次性入账（幂等，避免重复发放） */
+export function applySaleProceeds(state: GameState): GameState {
+  if (!state.storyFlags?.sold_business || state.storyFlags.sale_premium_paid) return state;
+  const premium = round2(computeNetWorth(state) * 0.2);
+  const paid = addCash(state, premium, 'otherRevenue', { day: state.player.day, label: '店铺出售溢价' });
+  return { ...paid, storyFlags: { ...paid.storyFlags, sale_premium_paid: true } };
 }
 
 export function buildReport(day: number, summary: ReturnType<typeof summarizeLedger>): DailyFinanceReport {

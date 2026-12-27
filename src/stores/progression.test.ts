@@ -3,6 +3,9 @@
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useGameStore } from './gameStore';
+import { SaveSystem } from '../game/systems/SaveSystem';
+import { act3_choice } from '../game/data/storyNodes';
+import { toGameEvent } from '../game/data/storyNodes';
 
 function startGame() {
   useGameStore.getState().initNewGame({ identityId: 'entrepreneur', difficultyId: 'normal', region: 'UK' });
@@ -15,6 +18,16 @@ function completedRequiredBeats() {
     nodeId,
     choiceId: 'test',
     act: 3 as const,
+    snapshot: { netWorth: 0, reputation: 50, gold: 2000 },
+  }));
+}
+
+function completedEndBeats(day = 1) {
+  return ['end_echo', 'end_newgame_plus'].map((nodeId) => ({
+    day,
+    nodeId,
+    choiceId: 'test',
+    act: 4 as const,
     snapshot: { netWorth: 0, reputation: 50, gold: 2000 },
   }));
 }
@@ -75,7 +88,7 @@ describe('通关 / 破产判定', () => {
     expect(after.endReason).toBe('deadline');
   });
 
-  it('提前达标：仍须等待目标日终局回顾完成后才通关', () => {
+  it('提前达标且必出剧情已完成：立即通关，不再强制等到目标日', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.99);
     const s = startGame();
     const goal = s.goal!;
@@ -84,18 +97,38 @@ describe('通关 / 破产判定', () => {
       orders: [],
       inventory: [],
       loans: [],
-      storyLog: completedRequiredBeats(),
-      storyFlags: {},
+      storyLog: [...completedRequiredBeats(), ...completedEndBeats()],
+      storyFlags: { endgame_complete: true },
     });
 
     useGameStore.getState().skipToNextDay();
     vi.advanceTimersByTime(300);
 
-    expect(useGameStore.getState().gamePhase).toBe('playing');
-    expect(useGameStore.getState().storyFlags.endgame_complete).not.toBe(true);
+    expect(useGameStore.getState().gamePhase).toBe('victory');
+  });
+
+  it('目标日达标但主线剧情还没走完：不按超期失败，先补完剧情再通关', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    const s = startGame();
+    const goal = s.goal!;
+    useGameStore.setState({
+      player: { ...s.player, day: goal.day, shopLevel: goal.shopLevel, gold: goal.netWorth * 2 },
+      orders: [],
+      inventory: [],
+      loans: [],
+      storyLog: [],
+      storyFlags: {},
+    });
+
+    useGameStore.getState().skipToNextDay();
+
+    const after = useGameStore.getState();
+    expect(after.gamePhase).toBe('event');
+    expect(after.activeEvent?.id).toBe('act1_first_crisis');
   });
 
   it('达标但必出剧情未完成：先播放剧情，不直接通关', () => {
+    const autoSaveSpy = vi.spyOn(SaveSystem, 'autoSave').mockResolvedValue();
     const s = startGame();
     const goal = s.goal!;
     useGameStore.setState({
@@ -112,6 +145,8 @@ describe('通关 / 破产判定', () => {
     const after = useGameStore.getState();
     expect(after.gamePhase).toBe('event');
     expect(after.activeEvent?.id).toBe('act1_first_crisis');
+    // 事件日也必须触发自动存档（旧实现只在无事件的日子落盘）
+    expect(autoSaveSpy).toHaveBeenCalled();
   });
 
   it('目标日达标：先播放经营回顾与新游戏+，再判定通关', () => {
@@ -162,6 +197,28 @@ describe('通关 / 破产判定', () => {
     useGameStore.getState().skipToNextDay();
     expect(useGameStore.getState().gamePhase).toBe('gameOver');
     expect(useGameStore.getState().endReason).toBe('deadline');
+  });
+
+  it('终局抉择选择出售店铺：20% 溢价入账并立即进入结算', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    const s = startGame();
+    useGameStore.setState({
+      activeEvent: toGameEvent(act3_choice),
+      gamePhase: 'event',
+      player: { ...s.player, day: 100, gold: 10000 },
+      orders: [],
+      inventory: [],
+      loans: [],
+      storyFlags: {},
+      storyLog: [],
+    });
+
+    useGameStore.getState().resolveEvent('sell');
+
+    const after = useGameStore.getState();
+    expect(after.gamePhase).toBe('victory');
+    expect(after.storyFlags.sold_business).toBe(true);
+    expect(after.player.gold).toBeCloseTo(12000, 2);
   });
 
   it('必出剧情不能通过忽略按钮关闭', () => {

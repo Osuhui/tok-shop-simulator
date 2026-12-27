@@ -6,8 +6,9 @@
 // - 与随机事件分帧：同日若已触发剧情，跳过随机事件判定
 // ============================================================
 import type { GameState, GameEvent, StoryLogEntry, RelationId, RuleEffect } from '../types';
-import { getProduct } from '../data/products';
 import { ALL_STORY_NODES, toGameEvent, type StoryNodeDef } from '../data/storyNodes';
+import { computeNetWorth } from './valuation';
+import { getStoryProgress } from './storyProgress';
 
 /** 幕分界点（按目标进度比例） */
 const ACT_BOUNDARIES = [0.25, 0.60, 0.90] as const;
@@ -28,10 +29,9 @@ export function getCurrentAct(state: GameState): 1 | 2 | 3 | 4 {
   return 4;
 }
 
-/** 获取目标进度比例 */
+/** 获取目标进度比例（按天与等级取较大值，见 storyProgress.getStoryProgress） */
 export function getProgress(state: GameState): number {
-  const goalDay = state.goal?.day ?? 180;
-  return Math.min(1, state.player.day / goalDay);
+  return getStoryProgress(state);
 }
 
 /** 统计某幕已触发的剧情节点数 */
@@ -192,17 +192,6 @@ export function recordStoryChoice(
   return entry;
 }
 
-/** 简易净资产计算（与 achievements.ts 口径一致） */
-function computeNetWorth(state: GameState): number {
-  const invValue = state.inventory.reduce((sum, it) => {
-    const product = getProduct(it.productId);
-    const price = it.sellingPrice ?? product?.basePrice ?? 0;
-    return sum + price * it.quantity;
-  }, 0);
-  const debt = state.loans.reduce((sum, l) => sum + l.repayAmount, 0);
-  return Math.round((state.player.gold + invValue - debt) * 100) / 100;
-}
-
 /** 更新预告（foreshadowing） */
 export function updatePreview(state: GameState): GameState {
   const progress = getProgress(state);
@@ -274,7 +263,7 @@ export function cleanupExpiredRules(state: GameState): GameState {
 }
 
 /** 获取当前激活的规则乘数（供 FinanceSystem 等读取） */
-export function getActiveRuleMults(state: GameState): {
+export function getActiveRuleMults(state: Pick<GameState, 'activeRules' | 'player'>): {
   costMult: Record<string, number>;
   trafficMult: number;
   eventProbMults: Record<string, number>;

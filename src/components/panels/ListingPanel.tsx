@@ -135,7 +135,6 @@ export const ListingPanel: React.FC<Props> = ({ onClose }) => {
                         aria-label="调整售价"
                         aria-invalid={!priceValid}
                         className="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1 text-sm text-white focus:outline-none focus:border-emerald-500"
-                        autoFocus
                       />
                       <div className="flex gap-1">
                         <Button

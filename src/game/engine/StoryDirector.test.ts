@@ -27,15 +27,15 @@ describe('StoryDirector 剧情可达性', () => {
     expect(pickStoryNode(record(state, 'open_entrepreneur'))).toBeNull();
   });
 
-  it('第一次亏损后，25% 的第一幕分叉可达且只触发一次', () => {
-    expect(pickStoryNode(stateAtDay(24, [], { first_loss: true }))).toBeNull();
-    const state = stateAtDay(25, [], { first_loss: true });
+  it('第一幕分叉在 25% 进度可达且只触发一次（不依赖 first_loss）', () => {
+    expect(pickStoryNode(stateAtDay(24))).toBeNull();
+    const state = stateAtDay(25);
     expect(pickStoryNode(state)?.id).toBe('act1_first_crisis');
     expect(pickStoryNode(record(state, 'act1_first_crisis'))).toBeNull();
   });
 
   it('60% 路线分叉不依赖虚构的世界 flag，storyLog 防止跨幕重复', () => {
-    const state = stateAtDay(60, [], { act2_route_chosen: true });
+    const state = record(stateAtDay(60), 'act1_first_crisis');
     expect(pickStoryNode(state)?.id).toBe('act2_fork');
     const chosen = record(state, 'act2_fork');
     expect(pickStoryNode(chosen)).toBeNull();
@@ -43,11 +43,10 @@ describe('StoryDirector 剧情可达性', () => {
   });
 
   it('90% 终局抉择、终极订单与旺季节点按顺序可达且不重复', () => {
-    const prior = record(stateAtDay(60), 'act2_fork');
+    const prior = record(record(stateAtDay(60), 'act1_first_crisis'), 'act2_fork');
     const state = {
       ...prior,
       player: { ...prior.player, day: 90 },
-      storyFlags: { act3_final_choice: true, last_order_done: true },
     };
     expect(pickStoryNode(state)?.id).toBe('act3_choice');
 
@@ -60,6 +59,27 @@ describe('StoryDirector 剧情可达性', () => {
     const seasonState = { ...afterOrder, player: { ...afterOrder.player, day: 92 } };
     expect(pickStoryNode(seasonState)?.id).toBe('act3_season');
     expect(pickStoryNode(record(seasonState, 'act3_season'))).toBeNull();
+  });
+
+  it('提前达标：剩余必出剧情按顺序补齐，终局回顾等主线走完才出现', () => {
+    const base = stateAtDay(20);
+    const goalState: GameState = createTestState({
+      player: { ...base.player, day: 20, shopLevel: GOALS.hard.shopLevel, gold: GOALS.hard.netWorth },
+      identityId: 'entrepreneur',
+      goal: { ...GOALS.hard, day: 100 },
+      storyLog: [],
+      storyFlags: {},
+    });
+
+    let state = goalState;
+    const order = ['act1_first_crisis', 'act2_fork', 'act3_choice', 'act3_last_order', 'act3_season', 'end_echo'];
+    for (const expected of order) {
+      const picked = pickStoryNode(state);
+      expect(picked?.id).toBe(expected);
+      state = record(state, expected);
+    }
+    const endPlus = pickStoryNode({ ...state, storyFlags: { reviewed: true } });
+    expect(endPlus?.id).toBe('end_newgame_plus');
   });
 
   it('预告也以 storyLog 判断是否已完成', () => {

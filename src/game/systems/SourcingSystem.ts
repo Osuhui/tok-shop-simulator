@@ -6,11 +6,13 @@ import { calculatePurchaseCost } from '../engine/formulas';
 import { round2 } from '../engine/cash';
 import { getProductsByRegion } from '../data/products';
 import { IDENTITIES } from '../data/identities';
+import { getActiveRuleMults } from '../engine/StoryDirector';
 
-/** 身份采购折扣（"电商老手"=0.9，其余 1） */
+/** 采购实际倍率：身份折扣 × 剧情规则（如「独家供应成本 −8%」「临时转单成本 +20%」） */
 export function purchaseDiscount(state: GameState): number {
   const identity = IDENTITIES[state.identityId ?? 'entrepreneur'];
-  return identity?.purchaseDiscount ?? 1;
+  const base = identity?.purchaseDiscount ?? 1;
+  return base * (getActiveRuleMults(state).costMult.sourcing ?? 1);
 }
 
 export const SourcingSystem = {

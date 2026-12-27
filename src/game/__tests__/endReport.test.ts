@@ -233,6 +233,23 @@ describe('EndReport 失败归因', () => {
     expect(buildEndReport(base, 'preview').grade).toBeUndefined();
   });
 
+  it('通关也给出终局评价与关键抉择，而不是退化成中途预览', () => {
+    const base = state({
+      goal: { day: 180, shopLevel: 2, netWorth: 1000, label: '目标' },
+      player: { ...createTestState().player, currentRegion: 'UK', day: 90, gold: 1200, shopLevel: 2 },
+      storyLog: [
+        { nodeId: 'act2_fork', choiceId: 'expand', day: 40, act: 2, snapshot: { netWorth: 1000, reputation: 50, gold: 1000 } },
+        { nodeId: 'act3_choice', choiceId: 'independent', day: 88, act: 3, snapshot: { netWorth: 1500, reputation: 55, gold: 1200 } },
+      ],
+    });
+    const report = buildEndReport(base, 'victory');
+    expect(report.reason).toBe('victory');
+    expect(report.grade).toBe('A');
+    expect(report.summary.some((m) => m.label === '终局评价' && m.value.includes('A'))).toBe(true);
+    expect(report.summary.some((m) => m.label === '关键抉择' && m.value.includes('扩张路线') && m.value.includes('保持独立'))).toBe(true);
+    expect(buildEndReport(base, 'preview').summary.some((m) => m.label === '终局评价')).toBe(false);
+  });
+
   it('数据健康时不硬编文案：noIssueFound = true', () => {
     const s = state({
       player: { ...createTestState().player, currentRegion: 'SEA', day: 10, gold: 5000 },

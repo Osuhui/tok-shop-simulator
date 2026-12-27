@@ -121,7 +121,7 @@ export const AffiliateSystem = {
       success: true,
       probability,
       ordersGenerated: orders,
-      message: `合作成功！${influencer.name} 为您带来了 ${orderVolume} 单订单！请尽快发货。`,
+      message: `合作成功！${influencer.name} 为您带来了 ${orders.length} 笔订单（共 ${orderVolume} 件）！请尽快发货。`,
     };
   },
 

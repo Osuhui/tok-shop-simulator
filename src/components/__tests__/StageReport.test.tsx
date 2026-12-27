@@ -32,6 +32,27 @@ describe('StageReport 统计口径', () => {
     expect(screen.getByText(/近 30 天经营利润最高的一天是第 109 天，当日经营利润 \+\$8,000/)).toBeInTheDocument();
   });
 
+  it('通关回顾页显示终局评价与真实剧情选择（而不是裸节点 id 或中途预览）', () => {
+    const base = createTestState();
+    const state: GameState = createTestState({
+      player: { ...base.player, day: 90, gold: 1500, shopLevel: 2 },
+      goal: { day: 180, shopLevel: 2, netWorth: 1000, label: '目标' },
+      endReason: 'victory',
+      storyLog: [
+        { nodeId: 'act1_first_crisis', choiceId: 'accept_fine', day: 20, act: 1, snapshot: { netWorth: 800, reputation: 45, gold: 600 } },
+        { nodeId: 'act2_fork', choiceId: 'steady', day: 45, act: 2, snapshot: { netWorth: 1200, reputation: 50, gold: 900 } },
+        { nodeId: 'act3_choice', choiceId: 'investor', day: 88, act: 3, snapshot: { netWorth: 1500, reputation: 55, gold: 1500 } },
+      ],
+    });
+
+    render(<StageReport state={state} onContinue={() => {}} onRestart={() => {}} />);
+
+    expect(screen.getByText(/终局评价/)).toBeInTheDocument();
+    expect(screen.getByText(/第 20 天 · 第一次危机：认罚止损/)).toBeInTheDocument();
+    expect(screen.getByText(/第 45 天 · 发展路线：稳健路线/)).toBeInTheDocument();
+    expect(screen.getByText(/第 88 天 · 终局抉择：接受融资/)).toBeInTheDocument();
+  });
+
   it('旧指标没有日期时按当前游戏日回推窗口起点', () => {
     const state = stateWithMetrics({
       netWorth: [100, 90, 80],

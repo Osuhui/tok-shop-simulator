@@ -5,6 +5,7 @@
 // - 节点以 GameEvent 形式定义，复用现有事件系统
 // ============================================================
 import type { GameEvent, GameState, RelationId, GameCommand } from '../types';
+import { getStoryProgress, isGoalReached } from '../engine/storyProgress';
 
 /** 变体句：按关系信任值分三档 */
 interface VariantText {
@@ -34,6 +35,8 @@ export interface StoryChoice {
    * 写错 type / 拼错字段在编译期就会报错，不会等到运行时撞上 EffectBus 的 assertNever。
    */
   effects: GameCommand[];
+  /** 判定失败时生效的后果（缺省为空，即失败无事发生） */
+  failEffects?: GameCommand[];
 }
 
 // ============================================================
@@ -54,7 +57,7 @@ export const open_entrepreneur: StoryNodeDef = {
     },
     {
       id: 'keep_reserve',
-      text: '留 3 个月生活费',
+      text: '留足 3 个月备用金（+$800 缓冲）',
       successRate: 1,
       effects: [{ type: 'gold', value: 800, description: '保守起步' }],
     },
@@ -80,11 +83,11 @@ export const open_veteran: StoryNodeDef = {
   choices: [
     {
       id: 'bring_list',
-      text: '带老客名单过来（声誉 +10，但 20 天内平台事件概率 ×2）',
+      text: '带老客名单过来（声誉 +10，但 20 天内平台合规事件概率 ×2）',
       successRate: 1,
       effects: [
         { type: 'reputation', value: 10, description: '老客基础' },
-        { type: 'rule', rule: { kind: 'event_prob_mult', chainId: 'platform', mult: 2, days: 20 }, description: '平台关注' },
+        { type: 'rule', rule: { kind: 'event_prob_mult', chainId: 'COMPLIANCE_CHAIN', mult: 2, days: 20 }, description: '平台关注' },
       ],
     },
     {
@@ -115,18 +118,18 @@ export const open_student: StoryNodeDef = {
   choices: [
     {
       id: 'partner',
-      text: '拉同学入伙（+$800，后续分 10% 利润）',
+      text: '拉同学入伙（+$800，此后每笔正利润分给合伙人 10%）',
       successRate: 1,
       effects: [
         { type: 'gold', value: 800, description: '合伙启动' },
-        { type: 'flag', id: 'pact_partner', value: true, description: '合伙契约' },
+        { type: 'pact', pact: { kind: 'partner', share: 0.1, note: '合伙人分 10% 利润' }, description: '合伙契约' },
       ],
     },
     {
       id: 'solo',
-      text: '自己扛（健康上限 −0.5）',
+      text: '自己扛（健康分 −0.5）',
       successRate: 1,
-      effects: [{ type: 'healthScore', value: -0.5, description: '独自承担压力' }],
+      effects: [{ type: 'healthScore', value: -0.5, description: '独立扛压' }],
     },
     {
       id: 'grant',
@@ -170,17 +173,22 @@ export const act1_first_crisis: StoryNodeDef = {
     },
     {
       id: 'find_agent',
-      text: '找服务商（高风险，可能省更多）',
+      text: '找服务商（60% 成功：只花 $200 且供应商信任 +5；失败照罚 $500、声誉 −3）',
       successRate: 0.6,
       effects: [
         { type: 'gold', value: -200, description: '服务费' },
         { type: 'relation', target: 'supplier', delta: 5, description: '供应商信任' },
       ],
+      failEffects: [
+        { type: 'gold', value: -500, description: '罚款' },
+        { type: 'reputation', value: -3, description: '声誉受损' },
+        { type: 'relation', target: 'platform', delta: -5, description: '平台印象' },
+      ],
     },
   ],
   triggerWhen: (state) => {
-    const progress = state.player.day / (state.goal?.day ?? 180);
-    return progress >= 0.25 && (state.storyFlags?.['first_loss'] ?? false);
+    const progress = getStoryProgress(state);
+    return isGoalReached(state) || progress >= 0.25 || (state.storyFlags?.['first_loss'] ?? false);
   },
   cooldownDays: 999,
 };
@@ -220,8 +228,8 @@ export const act2_fork: StoryNodeDef = {
     },
   ],
   triggerWhen: (state) => {
-    const progress = state.player.day / (state.goal?.day ?? 180);
-    return progress >= 0.60;
+    const progress = getStoryProgress(state);
+    return progress >= 0.60 || isGoalReached(state);
   },
   cooldownDays: 999,
 };
@@ -234,7 +242,7 @@ export const act3_choice: StoryNodeDef = {
   choices: [
     {
       id: 'investor',
-      text: '融资（+$50k，让出 30%，此后利润率 ×0.7）',
+      text: '融资（+$50k，此后每笔正利润分给投资人 30%）',
       successRate: 1,
       effects: [
         { type: 'gold', value: 50000, description: '融资到账' },
@@ -249,7 +257,7 @@ export const act3_choice: StoryNodeDef = {
     },
     {
       id: 'sell',
-      text: '出售（按净资产 ×1.2 提前结束）',
+      text: '出售店铺（净资产溢价 20% 现金入账，本局立即结束）',
       successRate: 1,
       effects: [
         { type: 'flag', id: 'sold_business', value: true, description: '出售店铺' },
@@ -257,8 +265,8 @@ export const act3_choice: StoryNodeDef = {
     },
   ],
   triggerWhen: (state) => {
-    const progress = state.player.day / (state.goal?.day ?? 180);
-    return progress >= 0.90;
+    const progress = getStoryProgress(state);
+    return progress >= 0.90 || isGoalReached(state);
   },
   cooldownDays: 999,
 };
@@ -352,11 +360,11 @@ export const plat_policy: StoryNodeDef = {
   choices: [
     {
       id: 'join',
-      text: '报名内测（流量 +20%，合规罚款 ×2）',
+      text: '报名内测（30 天流量 +20%，平台信任 +5）',
       successRate: 1,
       effects: [
         { type: 'rule', rule: { kind: 'traffic_mult', mult: 1.2, days: 30 }, description: '内测流量' },
-        { type: 'flag', id: 'policy_beta', value: true, description: '参与内测' },
+        { type: 'relation', target: 'platform', delta: 5, description: '平台信任' },
       ],
     },
     {
@@ -423,7 +431,7 @@ export const buy_defect: StoryNodeDef = {
     },
     {
       id: 'replace',
-      text: '换货（成本 ×0.5）',
+      text: '换货（成本 $250，买家信任 +5）',
       successRate: 1,
       effects: [
         { type: 'gold', value: -250, description: '换货成本' },
@@ -455,7 +463,7 @@ export const buy_fans: StoryNodeDef = {
   choices: [
     {
       id: 'host',
-      text: '办老客团购（一次性 80 单，毛利 −20%）',
+      text: '办老客团购（投入 $400，买家信任 +15，声誉 +5）',
       successRate: 1,
       effects: [
         { type: 'gold', value: -400, description: '团购让利' },
@@ -531,10 +539,11 @@ export const riv_poach: StoryNodeDef = {
   choices: [
     {
       id: 'match',
-      text: '加佣金留人（+10% 佣金）',
+      text: '加佣金留人（补贴 $300，声誉 +3，对手关系 −5）',
       successRate: 1,
       effects: [
-        { type: 'flag', id: 'raised_commission', value: true, description: '提高佣金' },
+        { type: 'gold', value: -300, description: '佣金补贴' },
+        { type: 'reputation', value: 3, description: '留住达人' },
         { type: 'relation', target: 'rivals', delta: -5, description: '竞争摩擦' },
       ],
     },
@@ -573,17 +582,18 @@ export const inner_pressure: StoryNodeDef = {
     },
     {
       id: 'pause',
-      text: '暂停（7 天无法行动）',
+      text: '暂停（7 天内不能投放与新增达人合作，健康 +0.5）',
       successRate: 1,
       effects: [
-        { type: 'rule', rule: { kind: 'action_lock', scope: 'marketing', days: 7 }, description: '暂停行动' },
+        { type: 'rule', rule: { kind: 'action_lock', scope: 'marketing', days: 7 }, description: '暂停投放' },
+        { type: 'rule', rule: { kind: 'action_lock', scope: 'affiliate', days: 7 }, description: '暂停达人合作' },
         { type: 'healthScore', value: 0.5, description: '恢复精力' },
       ],
     },
   ],
   triggerWhen: (state) => {
-    const progress = state.player.day / (state.goal?.day ?? 180);
-    return (progress >= 0.3 && progress < 0.35) || (progress >= 0.6 && progress < 0.65);
+    const progress = getStoryProgress(state);
+    return isGoalReached(state) || (progress >= 0.3 && progress < 0.35) || (progress >= 0.6 && progress < 0.65);
   },
   cooldownDays: 60,
 };
@@ -592,22 +602,25 @@ export const inner_support: StoryNodeDef = {
   id: 'inner_support',
   act: 2,
   title: '内在支持',
-  description: '你的内心力量给你支撑：免息周转、免费人力、或者你可以谢绝。',
+  description: '你的内心力量给你支撑：亲友周转、朋友帮忙，或者你可以谢绝。',
   choices: [
     {
       id: 'loan',
-      text: '免息周转（+$3,000，30 天免息）',
+      text: '亲友周转（+$3,000，无需归还，内心信任 +5）',
       successRate: 1,
       effects: [
-        { type: 'gold', value: 3000, description: '免息借款' },
-        { type: 'flag', id: 'inner_loan', value: true, description: '内心借款' },
+        { type: 'gold', value: 3000, description: '亲友周转' },
+        { type: 'relation', target: 'inner', delta: 5, description: '家人支持' },
       ],
     },
     {
       id: 'helper',
-      text: '免费人力（打包员 1 名，30 天）',
+      text: '朋友帮忙打包（30 天内运费 ×0.8，内心信任 +5）',
       successRate: 1,
-      effects: [{ type: 'flag', id: 'free_helper', value: true, description: '免费帮手' }],
+      effects: [
+        { type: 'rule', rule: { kind: 'cost_mult', key: 'shipping', mult: 0.8, days: 30 }, description: '运费优惠' },
+        { type: 'relation', target: 'inner', delta: 5, description: '朋友帮忙' },
+      ],
     },
     {
       id: 'decline',
@@ -628,15 +641,18 @@ export const act3_last_order: StoryNodeDef = {
   id: 'act3_last_order',
   act: 3,
   title: '终极订单',
-  description: '一票大单来了：接还是不接？超时罚款 ×3，但完成可以奠定胜局。',
+  description: '一票大单来了：接还是不接？接单有八成把握，赌输了要付违约金。',
   choices: [
     {
       id: 'accept',
-      text: '接（超时罚款 ×3）',
+      text: '接单（80% 成功：+$5,000、声誉 +10；失败赔 $1,000）',
       successRate: 0.8,
       effects: [
         { type: 'gold', value: 5000, description: '大单收入' },
         { type: 'reputation', value: 10, description: '声誉提升' },
+      ],
+      failEffects: [
+        { type: 'gold', value: -1000, description: '违约赔付' },
       ],
     },
     {
@@ -647,8 +663,8 @@ export const act3_last_order: StoryNodeDef = {
     },
   ],
   triggerWhen: (state) => {
-    const progress = state.player.day / (state.goal?.day ?? 180);
-    return progress >= 0.90;
+    const progress = getStoryProgress(state);
+    return isGoalReached(state) || progress >= 0.90;
   },
   cooldownDays: 999,
 };
@@ -676,11 +692,25 @@ export const act3_season: StoryNodeDef = {
     },
   ],
   triggerWhen: (state) => {
-    const progress = state.player.day / (state.goal?.day ?? 180);
-    return progress >= 0.92 && progress < 0.95;
+    const progress = getStoryProgress(state);
+    return isGoalReached(state) || (progress >= 0.92 && progress < 0.95);
   },
   cooldownDays: 999,
 };
+
+/** 主线必看节点：终局回顾（end_echo）必须等这一幕全部走完才播放 */
+const CORE_ARC_NODE_IDS = [
+  'act1_first_crisis',
+  'act2_fork',
+  'act3_choice',
+  'act3_last_order',
+  'act3_season',
+] as const;
+
+function coreArcCompleted(state: GameState): boolean {
+  const log = state.storyLog ?? [];
+  return CORE_ARC_NODE_IDS.every((id) => log.some((entry) => entry.nodeId === id));
+}
 
 export const end_echo: StoryNodeDef = {
   id: 'end_echo',
@@ -696,8 +726,8 @@ export const end_echo: StoryNodeDef = {
     },
   ],
   triggerWhen: (state) => {
-    const progress = state.player.day / (state.goal?.day ?? 180);
-    return progress >= 1;
+    const progress = getStoryProgress(state);
+    return (isGoalReached(state) || progress >= 1) && coreArcCompleted(state);
   },
   cooldownDays: 999,
 };
@@ -705,12 +735,12 @@ export const end_echo: StoryNodeDef = {
 export const end_newgame_plus: StoryNodeDef = {
   id: 'end_newgame_plus',
   act: 4,
-  title: '新游戏+',
-  description: '继承 1 个关系标签 + 10% 净资产，开启新的一局。',
+  title: '终局结算',
+  description: '这一局经营告一段落：你走完了自己的路线。查看终局报告，或重新开始挑战其他身份与难度。',
   choices: [
     {
       id: 'continue',
-      text: '继续',
+      text: '完成结算',
       successRate: 1,
       effects: [{ type: 'flag', id: 'endgame_complete', value: true, description: '完成终局回顾' }],
     },
@@ -772,7 +802,7 @@ export function toGameEvent(node: StoryNodeDef): GameEvent {
       text: c.text,
       successRate: c.successRate,
       successEffects: c.effects,
-      failEffects: [],
+      failEffects: c.failEffects ?? [],
     })),
     cooldownDays: node.cooldownDays,
     chainId: 'STORY',

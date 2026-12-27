@@ -22,8 +22,9 @@ import { computeUnitEconomics } from './UnitEconomics';
 import { shippingMultiplier } from './CarriersSystem';
 import { summarizeLedger } from '../engine/cash';
 import { summarizeReceivables } from './Receivables';
+import { summarizeKeyChoices } from '../data/storyChoiceLabels';
 
-export type EndReason = 'bankrupt' | 'deadline' | 'preview';
+export type EndReason = 'bankrupt' | 'deadline' | 'victory' | 'preview';
 
 export interface Attribution {
   id: string;
@@ -477,6 +478,7 @@ export function buildEndReport(state: GameState, reason?: EndReason): EndReport 
     attributions.length > 0
       ? attributions[0].symptom
       : '这一局没有触发明显的经营问题规则——数据看起来是健康的。';
+  const keyChoices = summarizeKeyChoices(state.storyLog ?? []);
 
   return {
     reason: resolvedReason,
@@ -489,6 +491,9 @@ export function buildEndReport(state: GameState, reason?: EndReason): EndReport 
             value: `${rating.grade} · ${rating.gradeLabel}`,
             tone: (rating.grade === 'S' || rating.grade === 'A' ? 'good' : rating.grade === 'F' ? 'bad' : 'neutral') as 'good' | 'bad' | 'neutral',
           }]
+        : []),
+      ...(keyChoices
+        ? [{ label: '关键抉择', value: keyChoices, tone: 'neutral' as const }]
         : []),
       { label: '经营天数', value: `${metrics.day} 天`, tone: 'neutral' },
       {

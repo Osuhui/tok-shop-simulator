@@ -126,7 +126,7 @@ export const LoanPanel: React.FC<Props> = ({ onClose }) => {
       )}
 
       <p className="text-xs text-slate-500 mt-4">
-        💡 逾期会按日罚息并扣健康分；每笔贷款健康扣分累计最多 {MAX_LOAN_HEALTH_PENALTY}。还清贷款且无逾期订单后，健康分每天恢复 0.1。
+        💡 逾期罚息按日计入应还金额（每笔最多累计到本金的 150%），并扣健康分（每笔累计最多 {MAX_LOAN_HEALTH_PENALTY}）。还清贷款且无逾期订单后，健康分每天恢复 0.1。
       </p>
 
       {status && (

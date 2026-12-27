@@ -273,7 +273,7 @@ describe('订单需求配额守恒', () => {
     const allOrders = [...ctx.state.orders, ...ctx.newOrders];
 
     expect(ctx.newOrders.length).toBeGreaterThan(0);
-    expect(ctx.state.orders.some((order) => order.orderId.startsWith('MK-'))).toBe(true);
+    expect(ctx.newOrders.some((order) => order.orderId.startsWith('MK-'))).toBe(true);
     expect(pendingQuantity(allOrders)).toBeLessThanOrEqual(5);
   });
 
@@ -289,7 +289,7 @@ describe('订单需求配额守恒', () => {
     });
 
     const ctx = runDay(state, 2);
-    const marketingOrders = ctx.state.orders.filter((order) => order.orderId.startsWith('MK-'));
+    const marketingOrders = ctx.newOrders.filter((order) => order.orderId.startsWith('MK-'));
 
     expect(marketingOrders).toHaveLength(2);
     expect(pendingQuantity(marketingOrders)).toBe(3);

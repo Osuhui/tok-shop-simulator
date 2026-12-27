@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { runDay } from '../engine/DayProcessor';
 import { getOverdueLoans, getRemainingLoanHealthPenalty, repayLoan } from './LoanSystem';
+import { ledgerForDay } from '../engine/cash';
 import { createTestState } from '../testFixtures';
 import type { Loan } from '../types';
 
@@ -16,12 +17,29 @@ describe('loanProcessor 难度接线（宽限 + 罚息倍率）', () => {
     expect(ctx.state.loans[0].repayAmount).toBe(6500);
   });
 
-  it('easy：宽限过后才罚息，且倍率 0.7', () => {
+  it('easy：宽限过后才计罚息，且倍率 0.7（只加应还，不每日扣现）', () => {
     const s = createTestState({ difficultyId: 'easy', loans: [overdueLoan()] });
     const ctx = runDay(s, 25); // dueDay + 15，超出宽限
     // 5000 × 3% × 0.7 = 105
     expect(ctx.state.loans[0].repayAmount).toBe(6500 + 105);
-    expect(ctx.state.player.gold).toBeLessThan(s.player.gold);
+    expect(ledgerForDay(ctx.state, 25).some((entry) => entry.kind === 'loanPenalty')).toBe(false);
+  });
+
+  it('逾期罚息不会在现金与应还两处重复收取，还款时一次结清', () => {
+    const s = createTestState({
+      difficultyId: 'normal',
+      loans: [overdueLoan()],
+      player: { ...createTestState().player, gold: 20_000 },
+    });
+    const ctx = runDay(s, 18);
+    // 当日现金只承担固定运营成本，不额外扣 150 罚息
+    const cashKinds = new Set(ledgerForDay(ctx.state, 18).map((entry) => entry.kind));
+    expect(cashKinds.has('loanPenalty')).toBe(false);
+
+    const repaid = repayLoan(ctx.state, 'L1');
+    expect(repaid.error).toBeUndefined();
+    expect(repaid.state.loans).toHaveLength(0);
+    expect(ledgerForDay(repaid.state, 18).find((entry) => entry.kind === 'loanRepay')?.amount).toBe(-6650);
   });
 
   it('normal：宽限 7 天，宽限后日罚息 = 本金 3% × 1.0', () => {
@@ -42,14 +60,27 @@ describe('loanProcessor 难度接线（宽限 + 罚息倍率）', () => {
     expect(ctx.state.loans[0].repayAmount).toBe(7500);
   });
 
-  it('逾期贷款健康扣分累计封顶，不再锁死健康分', () => {
+  it('逾期罚息达到本金 150% 封顶后不再增长（现金与应还都不再变化）', () => {
+    let s = createTestState({ difficultyId: 'hard', loans: [overdueLoan({ repayAmount: 6500 })] });
+    const goldAtStart = createTestState({ difficultyId: 'hard' }).player.gold;
+    for (let day = 11; day <= 20; day++) {
+      s = runDay(s, day).state;
+      expect(s.loans[0].repayAmount).toBeLessThanOrEqual(7500);
+    }
+    expect(s.loans[0].repayAmount).toBe(7500);
+    // 罚息只计入应还，不再按日从现金里扣走
+    expect(s.cashLedger.some((entry) => entry.kind === 'loanPenalty')).toBe(false);
+    expect(goldAtStart).toBeGreaterThan(0);
+  });
+
+  it('逾期贷款健康扣分累计封顶，封顶期间不再每日恢复', () => {
     let s = createTestState({ difficultyId: 'normal', loans: [overdueLoan()] });
     for (let day = 18; day <= 24; day++) {
       s = runDay(s, day).state;
     }
     expect(s.loans[0].healthPenalty).toBe(1.5);
     expect(getRemainingLoanHealthPenalty(s.loans[0])).toBe(0);
-    expect(s.player.healthScore).toBeCloseTo(4.2, 5);
+    expect(s.player.healthScore).toBeCloseTo(3.5, 5);
   });
 
   it('宽限期口径统一：面板与处理器使用同一组逾期贷款', () => {
@@ -70,6 +101,6 @@ describe('loanProcessor 难度接线（宽限 + 罚息倍率）', () => {
 
     const recovered = runDay(repaid.state, 19).state;
     expect(recovered.loans).toHaveLength(0);
-    expect(recovered.player.healthScore).toBeCloseTo(0.9, 5);
+    expect(recovered.player.healthScore).toBeCloseTo(0.8, 5);
   });
 });

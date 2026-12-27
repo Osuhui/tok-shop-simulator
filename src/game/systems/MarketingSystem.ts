@@ -34,9 +34,10 @@ export interface CampaignEstimation {
   roi: number;
 }
 
-/** 预估营销活动的效果；一件营销订单可包含多件商品。 */
+/** 预估营销活动的效果：与 marketingProcessor 共用"可售库存 SKU 依次占用"的同一口径。
+ *  注意：预估从当前时刻起算单活动，不扣除同日其他活动/自然流量的占用（并发时实际会低于预估）。 */
 export function getCampaignEstimation(
-  state: Pick<GameState, 'inventory'>,
+  state: Pick<GameState, 'inventory' | 'orders'>,
   type: CampaignType,
   spend: number,
 ): CampaignEstimation {
@@ -45,14 +46,27 @@ export function getCampaignEstimation(
   }
 
   const duration = DURATION[type];
-  const effectDays = type === 'ads' ? duration : Math.ceil(duration / 2);
-  const unitsPerDay = 1 + Math.floor(spend / 100);
-  const firstListed = state.inventory.find(i => (i.isListed ?? false) && i.quantity > 0);
-  const unitPrice = firstListed ? (getProduct(firstListed.productId)?.basePrice ?? 10) : 15;
+  const perOrder = 1 + Math.floor(spend / 100);
+  const stock = buildAvailableStock(state);
+  let estimatedOrders = 0;
+  let estimatedUnits = 0;
+  let estimatedRevenue = 0;
 
-  const estimatedOrders = effectDays;
-  const estimatedUnits = effectDays * unitsPerDay;
-  const estimatedRevenue = Math.round(estimatedUnits * unitPrice);
+  for (let offset = 1; offset <= duration; offset++) {
+    const active = type === 'ads' || (type === 'social' && (offset - 1) % 2 === 0);
+    if (!active) continue;
+    const candidate = state.inventory.find(
+      (it) => (it.isListed ?? false)
+        && (stock.get(`${it.productId}:${it.warehouseType}`) ?? 0) > 0,
+    );
+    if (!candidate) break;
+    const qty = reserveStock(stock, candidate.productId, candidate.warehouseType, perOrder);
+    if (qty <= 0) continue;
+    const price = getProduct(candidate.productId)?.basePrice ?? 10;
+    estimatedOrders += 1;
+    estimatedUnits += qty;
+    estimatedRevenue = round2(estimatedRevenue + price * qty);
+  }
   const roi = spend > 0 ? (estimatedRevenue - spend) / spend : 0;
 
   return {
@@ -189,10 +203,10 @@ export const marketingProcessor: DayProcessor = (ctx) => {
     .sort((a, b) => (a.endedDay ?? 0) - (b.endedDay ?? 0))
     .slice(-5);
   const campaigns = [...ongoing, ...completed];
-  const orders = generatedOrders.length > 0 ? [...state.orders, ...generatedOrders] : state.orders;
 
   return {
     ...ctx,
-    state: { ...state, orders, campaigns },
+    state: { ...state, campaigns },
+    newOrders: [...ctx.newOrders, ...generatedOrders],
   };
 };

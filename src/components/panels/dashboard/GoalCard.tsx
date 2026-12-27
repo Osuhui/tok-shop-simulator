@@ -61,9 +61,9 @@ export const GoalCard: React.FC<Props> = ({ player, goal, netWorth, netWorthHist
         </div>
       </div>
       {stageFeedback && (
-        <p role="status" className={`mb-3 rounded-lg px-3 py-2 text-xs ${levelAchieved && worthAchieved ? 'bg-emerald-500/10 text-emerald-400' : 'bg-amber-500/10 text-amber-400'}`}>
+        <output className={`block mb-3 rounded-lg px-3 py-2 text-xs ${levelAchieved && worthAchieved ? 'bg-emerald-500/10 text-emerald-400' : 'bg-amber-500/10 text-amber-400'}`}>
           {stageFeedback}
-        </p>
+        </output>
       )}
       {netWorthHistory && <EtaRow player={player} goal={goal} netWorth={netWorth} history={netWorthHistory} />}
     </div>

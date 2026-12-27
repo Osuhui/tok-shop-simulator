@@ -8,12 +8,12 @@
 // ============================================================
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { BottomNav } from '../hud/BottomNav';
 import {
-  BottomNav,
   computeFlowPanels,
   isNavItemAvailable,
   navItemForPanel,
-} from '../hud/BottomNav';
+} from '../hud/navModel';
 import { deriveFlow, FLOW_STEPS } from '../../game/systems/FlowMap';
 import { isShopOpen } from '../../game/systems/OpeningSystem';
 import { FEATURE_LEVEL } from '../../game/systems/featureGates';

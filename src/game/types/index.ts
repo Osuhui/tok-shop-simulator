@@ -601,7 +601,7 @@ export interface RelationState {
 
 /** 契约：融资/独家/出售等不可逆结果 */
 export interface Pact {
-  kind: 'investor' | 'exclusive' | 'sold';
+  kind: 'investor' | 'partner' | 'exclusive' | 'sold';
   share?: number;
   sinceDay: number;
   note: string;
@@ -630,8 +630,8 @@ export interface GameState {
   notifications: Notification[];
   gameSpeed: GameSpeed;
   gamePhase: GamePhase;
-  /** 结束原因（破产 / 超过目标期限）；仅 gamePhase 为 gameOver 时有意义 */
-  endReason?: 'bankrupt' | 'deadline';
+  /** 结束原因（破产 / 超过目标期限 / 通关），仅 gameOver 或 victory 时有意义 */
+  endReason?: 'bankrupt' | 'deadline' | 'victory';
   activePanel: string | null;
   activeScene: string;
   todayRevenue: number;

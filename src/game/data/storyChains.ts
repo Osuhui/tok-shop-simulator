@@ -41,7 +41,7 @@ export const STORY_CHAINS: StoryChain[] = [
     eventIds: ['evt_vet_scale_bottleneck', 'evt_vet_brand_deal'],
   },
   {
-    id: 'CHAIN_CAMPUS',
+    id: 'chain_campus',
     title: '学生党·校园创业',
     description: '从校园市集到同学入伙，边上学边开店，小本生意也能长出故事。',
     eventIds: ['evt_stu_campus_fair', 'evt_stu_classmate_partner'],

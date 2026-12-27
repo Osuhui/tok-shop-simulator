@@ -78,7 +78,7 @@ export function ship(state: GameState, orderId: string, day: number): ShipResult
         : i,
     ),
     orders: state.orders.map((o) =>
-      o.orderId === order.orderId ? { ...o, status: 'shipped' as const, shippingCost } : o,
+      o.orderId === order.orderId ? { ...o, status: 'shipped' as const, shippingCost, shippingType: item.warehouseType } : o,
     ),
   };
   next = addCash(next, -shippingCost, 'shipping', { label: order.orderId, day });

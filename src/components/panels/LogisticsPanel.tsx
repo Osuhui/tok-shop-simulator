@@ -3,6 +3,7 @@ import { Panel } from '../ui/Panel';
 import { Button } from '../ui/Button';
 import { useGameStore } from '../../stores/gameStore';
 import { findInventory } from '../../game/systems/InventorySystem';
+import { getProduct } from '../../game/data/products';
 
 interface Props { onClose: () => void }
 
@@ -58,7 +59,7 @@ export const LogisticsPanel: React.FC<Props> = ({ onClose }) => {
         <div className="grid grid-cols-2 gap-2">
           {inventory.filter(i => i.quantity > 0 || i.inboundQuantity > 0).map(item => (
             <div key={`${item.productId}-${item.warehouseType}`} className="bg-slate-800/50 rounded-lg p-2 text-xs">
-              <p className="text-slate-300">{item.productId}</p>
+              <p className="text-slate-300">{getProduct(item.productId)?.name ?? item.productId}</p>
               <p className="text-slate-500">
                 可用：{item.quantity} | 在途：{item.inboundQuantity}
                 {item.warehouseType === 'overseas' && ' | 🌍海外仓'}

@@ -54,14 +54,23 @@ export function fileTax(state: GameState, day: number): GameState {
 export function getTaxPeriodStatus(
   state: Pick<GameState, 'player' | 'tax'>,
   day: number,
-): { filingDay: number; overdueDays: number; nextPenaltyDay: number } {
+): {
+  filingDay: number;
+  overdueDays: number;
+  nextPenaltyDay: number;
+  status: 'upcoming' | 'dueToday' | 'overdue';
+  penaltyCharged: boolean;
+} {
   const cycle = getTaxRule(state.player.currentRegion).filingCycleDays;
   const filingDay = state.tax.lastFilingDay + cycle;
   const elapsedDays = Math.max(0, day - filingDay);
+  const penaltyCharged = (state.tax.lastPenaltyDay ?? 0) >= filingDay;
   return {
     filingDay,
     overdueDays: elapsedDays,
-    nextPenaltyDay: filingDay + (Math.floor(elapsedDays / cycle) + 1) * cycle,
+    nextPenaltyDay: penaltyCharged ? filingDay + cycle : filingDay,
+    status: day < filingDay ? 'upcoming' : day === filingDay ? 'dueToday' : 'overdue',
+    penaltyCharged,
   };
 }
 

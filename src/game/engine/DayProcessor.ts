@@ -20,11 +20,12 @@ import { reputationProcessor } from '../systems/ReputationSystem';
 import { employeeProcessor } from '../systems/EmployeeSystem';
 import { customerServiceProcessor } from '../systems/CustomerInteractionSystem';
 import { marketingProcessor } from '../systems/MarketingSystem';
-import { loanProcessor } from '../systems/LoanSystem';
+import { loanProcessor, getOverdueLoans } from '../systems/LoanSystem';
 import { sourcingProcessor } from '../systems/SourcingTrendSystem';
 import { achievementProcessor } from '../systems/AchievementSystem';
 import { cleanupExpiredInsights } from '../systems/MarketResearchSystem';
 import { claimOnboardingReward } from '../systems/OnboardingSystem';
+import { storyEffectProcessor } from '../systems/StoryEffectSystem';
 import { addCash, ledgerForDay, summarizeLedger, operatingRevenue, round2 } from './cash';
 import { cleanupExpiredRules, updatePreview } from './StoryDirector';
 
@@ -154,11 +155,12 @@ const settleOrdersProcessor: DayProcessor = (ctx) => ({
 const playerUpdateProcessor: DayProcessor = (ctx) => {
   const p = ctx.state.player;
   const summary = summarizeLedger(ledgerForDay(ctx.state, ctx.day));
+  const hasOverdueLoans = getOverdueLoans(ctx.state, ctx.day).length > 0;
   const player = {
     ...p,
     day: ctx.day,
     healthScore: clamp(
-      p.healthScore - ctx.overdueCount * 0.2 + (ctx.overdueCount === 0 ? 0.1 : 0),
+      p.healthScore - ctx.overdueCount * 0.2 + (ctx.overdueCount === 0 && !hasOverdueLoans ? 0.1 : 0),
       0, 5,
     ),
     totalRevenue: round2(p.totalRevenue + summary.orderPayments),
@@ -192,16 +194,13 @@ const insightCleanupProcessor: DayProcessor = (ctx) => ({
   state: cleanupExpiredInsights(ctx.state),
 });
 
-/** 处理器分组配置 */
-interface ProcessorGroup {
-  name: string;
-  processors: DayProcessor[];
-  /** 执行频率：1=每帧，N=每N帧执行一次 */
-  frequency: number;
-}
-
-/** 核心处理器组：每帧必须执行（影响订单、财务、玩家状态、每日逻辑） */
-const CORE_PROCESSORS: DayProcessor[] = [
+/**
+ * 每日处理器注册表（唯一事实来源）：新增玩法只需在这里 push 一个纯函数即可，
+ * 不需要改 runDay。全部每日执行；曾经的"每 3 天跳一次"的分组会让成就解锁晚 2 天、
+ * 季节展示滞后，已移除。
+ * 注意：playerUpdateProcessor 不在此列表——它必须在日报聚合之后单独调用一次（见 runDay 末尾）。
+ */
+export const DAY_PROCESSORS: DayProcessor[] = [
   storyRuleCleanupProcessor,
   arrivalsProcessor,
   orderStatusProcessor,
@@ -220,56 +219,10 @@ const CORE_PROCESSORS: DayProcessor[] = [
   advanceCertificatesProcessor,
   onboardingRewardProcessor,
   storyDirectorProcessor,
-];
-
-/** 扩展处理器组：每3帧执行（低频检测类） */
-const EXTENDED_PROCESSORS: DayProcessor[] = [
-  sourcingProcessor,      // 采购趋势（每周更新即可）
-  achievementProcessor,   // 成就检测（每3天检查一次）
-  insightCleanupProcessor, // 洞察清理（每3天清理一次）
-];
-
-/** 处理器分组配置 */
-const PROCESSOR_GROUPS: ProcessorGroup[] = [
-  { name: 'core', processors: CORE_PROCESSORS, frequency: 1 },
-  { name: 'extended', processors: EXTENDED_PROCESSORS, frequency: 3 },
-];
-
-/** 性能监控数据 */
-export interface ProcessorPerformance {
-  groupName: string;
-  executionTime: number;
-  lastExecutedDay: number;
-  totalExecutions: number;
-}
-
-/** 性能监控状态 */
-const performanceMonitor: Map<string, ProcessorPerformance> = new Map();
-let enablePerformanceMonitoring = false;
-
-/** 启用/禁用性能监控 */
-export function setPerformanceMonitoring(enabled: boolean): void {
-  enablePerformanceMonitoring = enabled;
-  if (!enabled) {
-    performanceMonitor.clear();
-  }
-}
-
-/** 获取性能监控数据 */
-export function getPerformanceData(): ProcessorPerformance[] {
-  return Array.from(performanceMonitor.values());
-}
-
-/** 重置性能监控数据 */
-export function resetPerformanceData(): void {
-  performanceMonitor.clear();
-}
-
-/** 注册表：后续内容 Sprint 只需 push 新的 processor 即可扩展每日逻辑 */
-export const DAY_PROCESSORS: DayProcessor[] = [
-  ...CORE_PROCESSORS,
-  ...EXTENDED_PROCESSORS,
-  playerUpdateProcessor, // 必须在最后
+  storyEffectProcessor,    // 剧情延后效果（如 D30 补贴审批）
+  sourcingProcessor,       // 季节 / 热门品类切换
+  achievementProcessor,    // 成就检测（纯观测）
+  insightCleanupProcessor, // 选品研究洞察/增益过期清理
 ];
 
 /** 运行一整天，返回推进后的 DayContext（state 已含当日全部变更，newOrders 尚未并入 orders） */
@@ -288,31 +241,7 @@ export function runDay(state: GameState, day: number): DayContext {
     auditTriggered: false,
   };
 
-  // 按分组执行处理器，根据频率决定是否执行
-  let result = ctx;
-  for (const group of PROCESSOR_GROUPS) {
-    // 检查是否应该执行此分组（根据频率）
-    if (day % group.frequency !== 0) {
-      continue;
-    }
-
-    const startTime = enablePerformanceMonitoring ? performance.now() : 0;
-
-    // 执行分组内的所有处理器
-    result = group.processors.reduce((c, p) => p(c, day), result);
-
-    // 记录性能数据
-    if (enablePerformanceMonitoring) {
-      const executionTime = performance.now() - startTime;
-      const existing = performanceMonitor.get(group.name);
-      performanceMonitor.set(group.name, {
-        groupName: group.name,
-        executionTime,
-        lastExecutedDay: day,
-        totalExecutions: (existing?.totalExecutions ?? 0) + 1,
-      });
-    }
-  }
+  let result = DAY_PROCESSORS.reduce((c, p) => p(c, day), ctx);
 
   // 日报必须在所有会改变现金的 processor 完成后聚合，否则工资、运费、
   // 营销续费和贷款罚息不会进入 report，first_loss 也会读到中途快照。
@@ -329,20 +258,8 @@ export function runDay(state: GameState, day: number): DayContext {
     };
   }
 
-  // playerUpdateProcessor 必须每帧执行（在最後）
-  const playerStartTime = enablePerformanceMonitoring ? performance.now() : 0;
+  // playerUpdateProcessor 必须在最后单独执行（推进天数、健康/声誉、从当日流水聚合今日数字）
   result = playerUpdateProcessor(result, day);
-  
-  if (enablePerformanceMonitoring) {
-    const executionTime = performance.now() - playerStartTime;
-    const existing = performanceMonitor.get('playerUpdate');
-    performanceMonitor.set('playerUpdate', {
-      groupName: 'playerUpdate',
-      executionTime,
-      lastExecutedDay: day,
-      totalExecutions: (existing?.totalExecutions ?? 0) + 1,
-    });
-  }
 
   return result;
 }

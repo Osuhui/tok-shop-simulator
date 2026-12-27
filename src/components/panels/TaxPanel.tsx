@@ -70,18 +70,29 @@ export const TaxPanel: React.FC<Props> = ({ onClose }) => {
         </div>
         <div className="bg-slate-800/50 rounded-lg p-4 text-center">
           <p className="text-2xl mb-1">📅</p>
-          <p className="text-xs text-slate-300">{period.overdueDays > 0 ? '本期申报日' : '下次申报日'}</p>
+          <p className="text-xs text-slate-300">
+            {period.status === 'upcoming' ? '下次申报日' : period.status === 'dueToday' ? '今日申报到期' : '本期待申报'}
+          </p>
           <p className="text-2xl font-bold text-purple-400">Day {nextFilingDay}</p>
-          {period.overdueDays > 0 && (
+          {period.status === 'dueToday' && (
+            <p className="text-[11px] text-amber-400 mt-1">已到期待处理</p>
+          )}
+          {period.status === 'overdue' && (
             <p className="text-[11px] text-rose-400 mt-1">已逾期 {period.overdueDays} 天</p>
           )}
         </div>
       </div>
 
-      {tax.taxOwed > 0 && period.overdueDays > 0 && (
+      {tax.taxOwed > 0 && period.status !== 'upcoming' && (
         <div className="bg-amber-500/10 border border-amber-700 rounded-lg p-3 mb-4">
           <p className="text-xs text-amber-300">
-            本周期已逾期 {period.overdueDays} 天；下个滞纳金计费日为 Day {period.nextPenaltyDay}，每个申报周期最多计收一次。
+            {period.status === 'dueToday'
+              ? period.penaltyCharged
+                ? '今日为申报到期日，本周期滞纳金已计入，请尽快缴清。'
+                : '今日为申报到期日，若今日结算仍未缴税，将计收本周期滞纳金。'
+              : period.penaltyCharged
+                ? `本周期已逾期 ${period.overdueDays} 天，滞纳金已计入；下个计费日为 Day ${period.nextPenaltyDay}。`
+                : `本周期已逾期 ${period.overdueDays} 天，滞纳金尚未计入，下次日结将补计。`}
           </p>
         </div>
       )}
@@ -124,11 +135,13 @@ export const TaxPanel: React.FC<Props> = ({ onClose }) => {
       {/* 申报操作 */}
       <div className="flex items-center justify-between gap-3">
         <p className="text-xs text-slate-500">
-          按时申报可清零稽查风险与滞纳金；长期拖延将累积风险、加收滞纳金，直至稽查上门。
+          {tax.taxOwed > 0 && player.gold < tax.taxOwed
+            ? `现金不足：需缴 ${formatGold(tax.taxOwed)}，当前 ${formatGold(player.gold)}。先回款或借款周转，逾期会按周期加收滞纳金。`
+            : '按时申报可清零稽查风险与滞纳金；长期拖延将累积风险、加收滞纳金，直至稽查上门。'}
         </p>
         <Button
           variant={tax.taxOwed > 0 ? 'danger' : 'secondary'}
-          disabled={tax.taxOwed <= 0 || gamePhase !== 'playing'}
+          disabled={tax.taxOwed <= 0 || gamePhase !== 'playing' || player.gold < tax.taxOwed}
           onClick={handleFile}
         >
           {tax.taxOwed > 0 ? `申报缴税 ${formatGold(tax.taxOwed)}` : '暂无需缴税'}

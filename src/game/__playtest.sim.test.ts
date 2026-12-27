@@ -25,6 +25,7 @@ import { IDENTITIES } from './data/identities';
 import { OPENING_CHAIN_ID } from './data/storyChains';
 import { ALL_STORY_NODES } from './data/storyNodes';
 import { pickStoryNode, recordStoryChoice, hasPendingStoryBeat } from './engine/StoryDirector';
+import { applySaleProceeds } from './systems/FinanceSystem';
 import type { GameState, IdentityId, DifficultyId, RegionId, GameEvent, EventChoice } from './types';
 import { computeNetWorth } from './engine/valuation';
 import { mulberry32, SIM_RANDOM_SEED } from './simulationState';
@@ -62,14 +63,21 @@ function playerAct(state: GameState, day: number, strategy: Strategy = 'active')
       if (r.success) s = r.state;
     }
   }
+  // 1.5) 报税：缴税优先于补货，且只在现金够缴时申报（欠税是负债，不能拿去进新货）
+  if (s.tax.taxOwed > 0 && day % 20 === 0 && s.player.gold >= s.tax.taxOwed) {
+    const nt = fileTax(s, day);
+    s = { ...s, tax: nt.tax, player: nt.player };
+  }
   // 2) 补货：在途也算库存水位；备货目标随店铺等级扩张（为接大达人单囤货）
+  //    可动用现金 = 金币 − 应交税款，避免把代收的税款花光到缴税日破产
   const totalQty = s.inventory.reduce((a, i) => a + i.quantity + i.inboundQuantity, 0);
   const stockBase = strategy === 'passive' ? 100 : strategy === 'aggressive' ? 200 : 150;
   const stockTarget = Math.min(stockBase + s.player.shopLevel * 80, strategy === 'passive' ? 400 : 800);
-  if (totalQty < stockTarget && s.player.gold > 300) {
+  const spendableGold = s.player.gold - Math.max(0, s.tax.taxOwed);
+  if (totalQty < stockTarget && spendableGold > 300) {
     const prod = getProduct('prod_stanup_cup')!;
-    // 单次采购不超过流动资金的一半
-    const affordQty = Math.floor((s.player.gold * 0.5) / prod.cost);
+    // 单次采购不超过可动用流动资金的一半
+    const affordQty = Math.floor((spendableGold * 0.5) / prod.cost);
     const buyQty = Math.min(stockTarget - totalQty, affordQty);
     if (buyQty > 0) {
       const res = SourcingSystem.purchase(prod, buyQty, s.player.gold, 'self', s.player.currentRegion, day, purchaseDiscount(s));
@@ -133,8 +141,8 @@ function playerAct(state: GameState, day: number, strategy: Strategy = 'active')
     const r = startCampaign(s, 'seo', 200, day);
     if (!r.error) s = r.state;
   }
-  // 4) 报税
-  if (s.tax.taxOwed > 0 && day % 20 === 0) {
+  // 4) 报税（常规日在补货前已处理；这里兜底处理非 20 倍数日不应触发）
+  if (s.tax.taxOwed > 0 && day % 20 === 0 && s.player.gold >= s.tax.taxOwed) {
     const nt = fileTax(s, day);
     s = { ...s, tax: nt.tax, player: nt.player };
   }
@@ -215,6 +223,9 @@ function resolveEvent(state: GameState, event: GameEvent, strategy: Strategy): G
   if (ALL_STORY_NODES.some((node) => node.id === event.id)) {
     const entry = recordStoryChoice(next, event.id, choice.id);
     next = { ...next, storyLog: [...(next.storyLog ?? []), entry] };
+  }
+  if (event.id === 'act3_choice' && next.storyFlags?.sold_business) {
+    next = applySaleProceeds(next);
   }
   return next;
 }
@@ -335,10 +346,15 @@ function simulate(
     if (preEventPlayer.gold <= -500) {
       return traceDone(finish('bankruptcy', day, next, netWorth, events, cash, eventStats));
     }
-    if (!probe && next.goal && !hasPendingStoryBeat(next) && preEventPlayer.shopLevel >= next.goal.shopLevel && netWorth >= next.goal.netWorth) {
+    const goalAchieved = Boolean(
+      next.goal &&
+      preEventPlayer.shopLevel >= next.goal.shopLevel &&
+      netWorth >= next.goal.netWorth,
+    );
+    if (!probe && next.goal && goalAchieved && !hasPendingStoryBeat(next)) {
       return traceDone(finish('victory', day, next, netWorth, events, cash, eventStats));
     }
-    if (!probe && next.goal && day > next.goal.day) {
+    if (!probe && next.goal && !goalAchieved && day > next.goal.day) {
       return traceDone(finish('deadline', day, next, netWorth, events, cash, eventStats));
     }
 
@@ -387,6 +403,11 @@ function simulate(
           if (chainEvent) applyEvent(chainEvent, 'chain');
         }
       }
+    }
+    // 终局抉择选择出售店铺：拿到溢价后提前结束（与 store 的 gamePhase='victory' 一致）
+    if (next.storyFlags?.sold_business) {
+      const soldWorth = computeNetWorth(next);
+      return traceDone(finish('victory', day, next, soldWorth, events, cash, eventStats));
     }
     // Store 在事件调度之后、没有事件占用当天时发放引导奖励。
     if (events === eventsBeforeAudit) {
@@ -545,7 +566,10 @@ describe('playtest simulation', () => {
         );
 
         // 真断言：理性玩家不破产；easy/normal 必须能赢；hard 允许失败但必须真的"尽力了"
-        expect(rs.filter((r) => r.reason === 'bankruptcy')).toHaveLength(0);
+        expect(
+          rs.filter((r) => r.reason === 'bankruptcy'),
+          `${id}/${diff}: ${rs.map((r) => `${r.reason}@D${r.day}`).join(', ')}`,
+        ).toHaveLength(0);
         if (diff !== 'hard') {
           expect(rs.some((r) => r.reason === 'victory')).toBe(true);
         } else {

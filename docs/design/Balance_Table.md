@@ -1,5 +1,7 @@
 # 平衡数值表（自动生成）
 
+> **状态**：有效（自动生成）｜**日期**：随生成提交｜**生成命令**：`npm run balance:doc`；源码数值变化后必须重新生成。
+
 > ⚠️ 本文件由 `npm run balance:doc` 从 `src/game/data/**` 生成，**请勿手改**。
 > 改数值请改源码，然后重新生成；如需说明性文字，写到 `docs/design/Content_Design.md`。
 

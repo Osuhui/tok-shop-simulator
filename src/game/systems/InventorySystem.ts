@@ -47,12 +47,12 @@ export function buildOrderIndex(orders: Order[]): Map<OrderKey, Order[]> {
   return index;
 }
 
-/** 缓存的索引（弱引用，随GameState回收） */
-const inventoryIndexCache = new WeakMap<GameState, Map<InventoryKey, InventoryItem>>();
-const orderIndexCache = new WeakMap<GameState, Map<OrderKey, Order[]>>();
+/** 缓存的索引（弱引用，随 state 容器回收；只需要 orders 字段即可复用） */
+const inventoryIndexCache = new WeakMap<object, Map<InventoryKey, InventoryItem>>();
+const orderIndexCache = new WeakMap<object, Map<OrderKey, Order[]>>();
 
 /** 获取或构建库存索引 */
-function getInventoryIndex(state: GameState): Map<InventoryKey, InventoryItem> {
+function getInventoryIndex(state: Pick<GameState, 'inventory'>): Map<InventoryKey, InventoryItem> {
   let index = inventoryIndexCache.get(state);
   if (!index) {
     index = buildInventoryIndex(state.inventory);
@@ -62,7 +62,7 @@ function getInventoryIndex(state: GameState): Map<InventoryKey, InventoryItem> {
 }
 
 /** 获取或构建订单索引 */
-function getOrderIndex(state: GameState): Map<OrderKey, Order[]> {
+function getOrderIndex(state: Pick<GameState, 'orders'>): Map<OrderKey, Order[]> {
   let index = orderIndexCache.get(state);
   if (!index) {
     index = buildOrderIndex(state.orders);
@@ -86,7 +86,7 @@ export function findInventory(
 
 /** 同商品同仓库的库存行（带state索引优化） */
 export function findInventoryWithIndex(
-  state: GameState,
+  state: Pick<GameState, 'inventory'>,
   productId: string,
   warehouseType?: WarehouseType,
 ): InventoryItem | undefined {
@@ -99,7 +99,7 @@ export function findInventoryWithIndex(
 }
 
 /** 指定商品（可按仓库过滤）里仍未发货的订单件数（使用索引优化） */
-export function pendingDemand(state: GameState, productId: string, warehouseType?: WarehouseType): number {
+export function pendingDemand(state: Pick<GameState, 'orders'>, productId: string, warehouseType?: WarehouseType): number {
   const orderIndex = getOrderIndex(state);
   const pendingOrders = orderIndex.get(orderKey('pending', productId)) ?? [];
   
@@ -109,7 +109,7 @@ export function pendingDemand(state: GameState, productId: string, warehouseType
 }
 
 /** 可售余量：在库 − 未发货需求（不小于 0）（使用索引优化） */
-export function availableQty(state: GameState, productId: string, warehouseType?: WarehouseType): number {
+export function availableQty(state: Pick<GameState, 'inventory' | 'orders'>, productId: string, warehouseType?: WarehouseType): number {
   const item = findInventoryWithIndex(state, productId, warehouseType);
   if (!item) return 0;
   return Math.max(0, item.quantity - pendingDemand(state, productId, warehouseType ?? item.warehouseType));
@@ -133,7 +133,7 @@ export function totalStock(inventory: InventoryItem[]): number {
 
 /** 构建本次订单生成的共享可售配额；额外订单用于尚未并入 state.orders 的预留需求。 */
 export function buildAvailableStock(
-  state: GameState,
+  state: Pick<GameState, 'inventory' | 'orders'>,
   additionalPendingOrders: Order[] = [],
 ): Map<string, number> {
   const additionalDemand = new Map<string, number>();

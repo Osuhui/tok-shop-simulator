@@ -4,7 +4,7 @@
 // 版本策略：读档时先跑 migrate()，把老存档缺失的字段补齐再交给游戏；
 // 不能只 warn 一句就放行（旧实现会让缺字段的档在运行时到处炸）。
 // ============================================================
-import type { GameState, SaveData, RelationId, RelationState } from '../types';
+import type { GameState, MetricHistory, SaveData, RelationId, RelationState } from '../types';
 import { INITIAL_PLAYER_STATE } from '../types';
 import { get as idbGet, set as idbSet, del as idbDel, keys as idbKeys } from 'idb-keyval';
 import { createInitialAchievements } from './AchievementSystem';
@@ -12,6 +12,7 @@ import { createInitialMetricsHistory } from './MetricsSystem';
 import { createInitialTax } from './TaxSystem';
 import { GOALS } from '../data/goals';
 import { getProduct } from '../data/products';
+import { getTaxRule } from '../data/taxRules';
 import { calculateSellPrice, isValidSellingPrice } from '../engine/formulas';
 
 const SAVE_PREFIX = 'tokshop-save-slot-';
@@ -28,15 +29,43 @@ function createInitialRelations(): Record<RelationId, RelationState> {
   };
 }
 
+/** 把五个指标序列对齐到同一长度（缺失的前段补 0 占位、多余的前段截断），并补齐日期轴 */
+function normalizeMetricsHistory(raw: MetricHistory | undefined, day: number): MetricHistory {
+  const base = raw ?? createInitialMetricsHistory();
+  const revenue = Array.isArray(base.revenue) ? base.revenue : [];
+  const length = revenue.length;
+  const fit = (values: number[] | undefined): number[] => {
+    const arr = Array.isArray(values) ? values : [];
+    if (arr.length === length) return arr;
+    if (arr.length > length) return arr.slice(-length);
+    return [...Array(length - arr.length).fill(0), ...arr];
+  };
+  const days = Array.isArray(base.days) && base.days.length === length
+    ? base.days
+    : revenue.map((_, index) => day - length + index + 1);
+  return {
+    days,
+    netWorth: fit(base.netWorth),
+    revenue,
+    expense: fit(base.expense),
+    orders: fit(base.orders),
+  };
+}
+
 /** 把任意历史版本的存档补齐成当前 GameState（缺什么补什么，绝不覆盖已有值） */
 export function migrateState(raw: GameState): GameState {
   const playerState = { ...INITIAL_PLAYER_STATE, ...raw.player };
-  const metricsHistory = { ...(raw.metricsHistory ?? createInitialMetricsHistory()) };
-  if (!Array.isArray(metricsHistory.days) || metricsHistory.days.length !== metricsHistory.revenue.length) {
-    metricsHistory.days = metricsHistory.revenue.map((_, index) =>
-      playerState.day - metricsHistory.revenue.length + index + 1,
-    );
+  const tax = { ...createInitialTax(), ...raw.tax };
+  if (raw.tax?.lastPenaltyDay === undefined) {
+    const cycle = getTaxRule(playerState.currentRegion).filingCycleDays;
+    // 存档里的 day 是"当天结算完成后的天数"，所以结算日当天写入的档也带着结算后的 day，
+    // 直接用 floor 推断周期数不会把边界日误判为"未计收"。
+    const elapsedCycles = Math.max(0, Math.floor((playerState.day - tax.lastFilingDay) / cycle));
+    tax.lastPenaltyDay = (raw.tax?.latePenalty ?? 0) > 0
+      ? tax.lastFilingDay + elapsedCycles * cycle
+      : tax.lastFilingDay;
   }
+  const metricsHistory = normalizeMetricsHistory(raw.metricsHistory, playerState.day);
   const state: GameState = {
     ...raw,
     player: playerState,
@@ -53,7 +82,7 @@ export function migrateState(raw: GameState): GameState {
       }
       return migrated;
     }),
-    orders: (raw.orders ?? []).map((o) => ({ ...o, taxAmount: o.taxAmount ?? 0 })),
+    orders: (raw.orders ?? []).map((o) => ({ ...o, taxAmount: o.taxAmount ?? 0, createdAt: o.createdAt ?? 0 })),
     notifications: raw.notifications ?? [],
     certificates: raw.certificates ?? [],
     competitors: raw.competitors ?? [],
@@ -64,7 +93,7 @@ export function migrateState(raw: GameState): GameState {
     insightBuffs: raw.insightBuffs ?? [],
     loans: raw.loans ?? [],
     reviews: raw.reviews ?? [],
-    tax: { ...createInitialTax(), ...raw.tax },
+    tax,
     eventCooldowns: raw.eventCooldowns ?? {},
     achievements: raw.achievements?.length ? raw.achievements : createInitialAchievements(),
     metricsHistory,

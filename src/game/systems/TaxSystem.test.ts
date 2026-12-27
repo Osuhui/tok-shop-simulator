@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createInitialTax, accrueTax, checkAudit, fileTax } from './TaxSystem';
+import { createInitialTax, accrueTax, checkAudit, fileTax, getTaxPeriodStatus } from './TaxSystem';
 import { createTestState } from '../testFixtures';
 import type { Order } from '../types';
 
@@ -99,6 +99,26 @@ describe('TaxSystem', () => {
     s.tax = { ...createInitialTax(), taxOwed: 1000, lastFilingDay: 50 };
     delete s.tax.lastPenaltyDay;
     expect(checkAudit(s, 80).state.tax.taxOwed).toBe(1100);
+  });
+
+  it('getTaxPeriodStatus：区分未到期、今日到期与已逾期', () => {
+    const s = createTestState();
+    s.tax = { ...createInitialTax(), taxOwed: 1000, lastFilingDay: 0 };
+
+    expect(getTaxPeriodStatus(s, 29)).toMatchObject({
+      status: 'upcoming', filingDay: 30, overdueDays: 0, penaltyCharged: false,
+    });
+    expect(getTaxPeriodStatus(s, 30)).toMatchObject({
+      status: 'dueToday', filingDay: 30, overdueDays: 0, penaltyCharged: false, nextPenaltyDay: 30,
+    });
+    expect(getTaxPeriodStatus(s, 31)).toMatchObject({
+      status: 'overdue', filingDay: 30, overdueDays: 1, penaltyCharged: false, nextPenaltyDay: 30,
+    });
+
+    const charged = checkAudit(s, 30).state;
+    expect(getTaxPeriodStatus(charged, 30)).toMatchObject({
+      status: 'dueToday', penaltyCharged: true, nextPenaltyDay: 60,
+    });
   });
 
   it('fileTax：缴清欠税与滞纳金、清零稽查风险与周期记录', () => {

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { createTestState } from '../testFixtures';
+import { createTestState, makeTestOrder } from '../testFixtures';
 import { getProduct } from '../data/products';
 import type { GameState } from '../types';
 import { getCampaignEstimation, marketingProcessor, startCampaign } from './MarketingSystem';
+import { runDay } from '../engine/DayProcessor';
 
 function stockedState(): GameState {
   return createTestState({
@@ -18,7 +19,7 @@ function stockedState(): GameState {
 }
 
 function processDay(state: GameState, day: number): GameState {
-  return marketingProcessor({
+  const ctx = marketingProcessor({
     state: { ...state, player: { ...state.player, day } },
     day,
     newOrders: [],
@@ -30,7 +31,8 @@ function processDay(state: GameState, day: number): GameState {
     todayExpenses: 0,
     todayOrdersCount: 0,
     auditTriggered: false,
-  }, day).state;
+  }, day);
+  return { ...ctx.state, orders: [...ctx.state.orders, ...ctx.newOrders] };
 }
 
 describe('MarketingSystem', () => {
@@ -76,5 +78,95 @@ describe('MarketingSystem', () => {
     const estimation = getCampaignEstimation(stockedState(), 'seo', 200);
     expect(estimation.estimatedOrders).toBe(0);
     expect(estimation.estimatedUnits).toBe(0);
+  });
+
+  it('预估订单与件数受当前可售库存约束', () => {
+    const state = stockedState();
+    state.inventory[0].quantity = 5;
+
+    const estimation = getCampaignEstimation(state, 'ads', 200);
+
+    expect(estimation.estimatedOrders).toBe(2);
+    expect(estimation.estimatedUnits).toBe(5);
+    expect(estimation.estimatedRevenue).toBe(getProduct('prod_stanup_cup')!.basePrice * 5);
+  });
+
+  it('无库存时不预估营销订单', () => {
+    const state = stockedState();
+    state.inventory[0].quantity = 0;
+
+    expect(getCampaignEstimation(state, 'ads', 200)).toMatchObject({
+      estimatedOrders: 0,
+      estimatedUnits: 0,
+      estimatedRevenue: 0,
+    });
+  });
+
+  it('预估按可售量计算：待发货订单占用会从预估里扣除', () => {
+    const state = stockedState();
+    state.inventory[0].quantity = 5;
+    // 已有 3 件被一笔待发货订单占用 → 可售只剩 2 件
+    state.orders = [{
+      ...makeTestOrder({ productId: 'prod_stanup_cup', quantity: 3 }),
+      status: 'pending',
+      shippingType: 'self',
+    }];
+
+    const estimation = getCampaignEstimation(state, 'ads', 200);
+
+    expect(estimation.estimatedOrders).toBe(1);
+    expect(estimation.estimatedUnits).toBe(2);
+    expect(estimation.estimatedRevenue).toBe(getProduct('prod_stanup_cup')!.basePrice * 2);
+  });
+
+  it('预估与多 SKU 实际生成一致：首个 SKU 耗尽后切到下一个', () => {
+    const state = stockedState();
+    state.inventory = [
+      { productId: 'prod_stanup_cup', quantity: 1, inboundQuantity: 0, warehouseType: 'self', isListed: true },
+      { productId: 'prod_yoga_pants', quantity: 10, inboundQuantity: 0, warehouseType: 'self', isListed: true },
+    ];
+    const estimation = getCampaignEstimation(state, 'ads', 200);
+    // 第 1 天首个 SKU 只能拿 1 件，后两天切到第二个 SKU 每天 3 件
+    expect(estimation.estimatedOrders).toBe(3);
+    expect(estimation.estimatedUnits).toBe(7);
+    expect(estimation.estimatedRevenue).toBe(
+      getProduct('prod_stanup_cup')!.basePrice + getProduct('prod_yoga_pants')!.basePrice * 6,
+    );
+
+    let actual = startCampaign(state, 'ads', 200, 10).state;
+    for (let day = 11; day <= 13; day++) actual = processDay(actual, day);
+    const mkOrders = actual.orders.filter((order) => order.orderId.startsWith('MK-'));
+    expect(mkOrders).toHaveLength(3);
+    expect(mkOrders.reduce((sum, order) => sum + order.quantity, 0)).toBe(7);
+    expect(mkOrders.reduce((sum, order) => sum + order.totalAmount, 0)).toBe(estimation.estimatedRevenue);
+  });
+
+  it('营销订单进入当日新单流，不直接重复写入现有订单', () => {
+    const state = startCampaign(stockedState(), 'ads', 100, 10).state;
+    const ctx = marketingProcessor({
+      state: { ...state, player: { ...state.player, day: 11 } },
+      day: 11,
+      newOrders: [],
+      report: null,
+      paymentReceived: 0,
+      overduePenalty: 0,
+      overdueCount: 0,
+      todayRevenue: 0,
+      todayExpenses: 0,
+      todayOrdersCount: 0,
+      auditTriggered: false,
+    }, 11);
+
+    expect(ctx.state.orders).toHaveLength(0);
+    expect(ctx.newOrders).toHaveLength(1);
+    expect(ctx.newOrders[0].orderId).toMatch(/^MK-/);
+  });
+
+  it('日结把营销订单计入今日新单数', () => {
+    const state = startCampaign(stockedState(), 'ads', 100, 10).state;
+    const ctx = runDay({ ...state, difficultyId: 'normal' }, 11);
+
+    expect(ctx.newOrders).toHaveLength(1);
+    expect(ctx.todayOrdersCount).toBe(1);
   });
 });

@@ -18,6 +18,7 @@ export const MarketingPanel: React.FC<Props> = ({ onClose }) => {
   const player = useGameStore(s => s.player);
   const campaigns = useGameStore(s => s.campaigns);
   const inventory = useGameStore(s => s.inventory);
+  const orders = useGameStore(s => s.orders);
   const gamePhase = useGameStore(s => s.gamePhase);
   const startCampaign = useGameStore(s => s.startCampaign);
   const [spend, setSpend] = useState<Record<string, number>>({ ads: 100, social: 50, seo: 200 });
@@ -28,9 +29,9 @@ export const MarketingPanel: React.FC<Props> = ({ onClose }) => {
     setStatus({ ok: r.success, msg: r.message });
   };
 
-  // 计算预估效果
+  // 计算预估效果（与实际生成共用可售库存口径；未扣除同日其他活动/自然流量占用）
   const getEstimation = (type: CampaignType) => {
-    return getCampaignEstimation({ inventory }, type, spend[type] ?? MIN_SPEND[type]);
+    return getCampaignEstimation({ inventory, orders }, type, spend[type] ?? MIN_SPEND[type]);
   };
 
   const ongoingCampaigns = campaigns.filter(c =>

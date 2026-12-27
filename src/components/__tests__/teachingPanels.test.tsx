@@ -9,6 +9,7 @@ import { UnitEconomicsPanel } from '../panels/UnitEconomicsPanel';
 import { ListingPanel } from '../panels/ListingPanel';
 import { EndReportPanel } from '../panels/EndReportPanel';
 import { BenchmarkPanel } from '../panels/BenchmarkPanel';
+import { TaxPanel } from '../panels/TaxPanel';
 import { SandboxDisclaimer } from '../screens/SandboxDisclaimer';
 import { OnboardingModal } from '../screens/OnboardingModal';
 import { useGameStore } from '../../stores/gameStore';
@@ -18,6 +19,7 @@ import { readTelemetry, countTelemetry, track, clearTelemetry } from '../../util
 import { getProduct } from '../../game/data/products';
 import { calculateBreakEvenPrice } from '../../game/systems/UnitEconomics';
 import { getRegionConfig } from '../../game/data/regions';
+import { createInitialTax } from '../../game/systems/TaxSystem';
 
 const onClose = () => {};
 
@@ -121,6 +123,22 @@ describe('ListingPanel 调价边界', () => {
     expect(confirm).toBeEnabled();
     fireEvent.click(confirm);
     expect(useGameStore.getState().inventory[0].sellingPrice).toBe(Number(input.max));
+  });
+});
+
+describe('TaxPanel 申报到期状态', () => {
+  it('到期日显示今日到期，而不是误导为下次申报日', () => {
+    useGameStore.setState(createTestState({
+      player: { ...createTestState().player, day: 30 },
+      tax: { ...createInitialTax(), taxOwed: 100 },
+    }));
+
+    render(<TaxPanel onClose={onClose} />);
+
+    expect(screen.getByText('今日申报到期')).toBeInTheDocument();
+    expect(screen.getByText('已到期待处理')).toBeInTheDocument();
+    expect(screen.getByText(/若今日结算仍未缴税/)).toBeInTheDocument();
+    expect(screen.queryByText('下次申报日')).not.toBeInTheDocument();
   });
 });
 
