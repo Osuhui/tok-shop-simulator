@@ -1,0 +1,27 @@
+services:
+  tok-shop:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ghcr.io/osuhui/tok-shop-simulator:latest
+    container_name: tok-shop
+    restart: unless-stopped
+    expose:
+      - "34857"
+    networks:
+      - proxy_net
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:34857/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  proxy_net:
+    external: true
