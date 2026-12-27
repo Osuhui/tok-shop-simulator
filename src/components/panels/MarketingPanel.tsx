@@ -3,6 +3,7 @@ import { Panel } from '../ui/Panel';
 import { Button } from '../ui/Button';
 import { useGameStore } from '../../stores/gameStore';
 import { DURATION, MIN_SPEND, getCampaignEstimation } from '../../game/systems/MarketingSystem';
+import { isShopOpen } from '../../game/systems/OpeningSystem';
 import { formatGold } from '../../utils/format';
 import type { CampaignType } from '../../game/types';
 
@@ -20,7 +21,10 @@ export const MarketingPanel: React.FC<Props> = ({ onClose }) => {
   const inventory = useGameStore(s => s.inventory);
   const orders = useGameStore(s => s.orders);
   const gamePhase = useGameStore(s => s.gamePhase);
+  const certificates = useGameStore(s => s.certificates);
+  const difficultyId = useGameStore(s => s.difficultyId);
   const startCampaign = useGameStore(s => s.startCampaign);
+  const shopOpen = isShopOpen({ certificates, difficultyId });
   const [spend, setSpend] = useState<Record<string, number>>({ ads: 100, social: 50, seo: 200 });
   const [status, setStatus] = useState<{ ok: boolean; msg: string } | null>(null);
 
@@ -31,7 +35,7 @@ export const MarketingPanel: React.FC<Props> = ({ onClose }) => {
 
   // 计算预估效果（与实际生成共用可售库存口径；未扣除同日其他活动/自然流量占用）
   const getEstimation = (type: CampaignType) => {
-    return getCampaignEstimation({ inventory, orders }, type, spend[type] ?? MIN_SPEND[type]);
+    return getCampaignEstimation({ inventory, orders }, type, spend[type] ?? MIN_SPEND[type], shopOpen);
   };
 
   const ongoingCampaigns = campaigns.filter(c =>

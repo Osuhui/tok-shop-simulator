@@ -164,9 +164,50 @@ describe('MarketingSystem', () => {
 
   it('日结把营销订单计入今日新单数', () => {
     const state = startCampaign(stockedState(), 'ads', 100, 10).state;
-    const ctx = runDay({ ...state, difficultyId: 'normal' }, 11);
+    const ctx = runDay(state, 11);
 
-    expect(ctx.newOrders).toHaveLength(1);
-    expect(ctx.todayOrdersCount).toBe(1);
+    const marketingOrders = ctx.newOrders.filter((o) => o.orderId.startsWith('MK-'));
+    expect(marketingOrders).toHaveLength(1);
+    expect(ctx.todayOrdersCount).toBe(ctx.newOrders.length);
+  });
+
+  it('店铺未开业（标准/硬核未办齐证件）时不能启动投流，也不产生营销订单', () => {
+    const closed = createTestState({
+      difficultyId: 'normal',
+      player: { ...createTestState().player, day: 10, shopLevel: 3, gold: 10_000 },
+      certificates: [],
+      inventory: [{
+        productId: 'prod_stanup_cup',
+        quantity: 100,
+        inboundQuantity: 0,
+        warehouseType: 'self',
+        isListed: true,
+      }],
+    });
+    const started = startCampaign(closed, 'ads', 100, 10);
+    expect(started.error).toContain('尚未开业');
+    expect(started.state.player.gold).toBe(closed.player.gold);
+
+    // 旧存档/剧情直接写入的战役也不会在未开业时偷偷出单
+    const legacy = {
+      ...closed,
+      campaigns: [{ id: 'cmp-x', type: 'ads', spend: 100, startedDay: 10, durationDays: 3 } as GameState['campaigns'][number]],
+    };
+    const ctx = marketingProcessor({
+      state: { ...legacy, player: { ...legacy.player, day: 11 } },
+      day: 11,
+      newOrders: [],
+      report: null,
+      paymentReceived: 0,
+      overduePenalty: 0,
+      overdueCount: 0,
+      todayRevenue: 0,
+      todayExpenses: 0,
+      todayOrdersCount: 0,
+      auditTriggered: false,
+    }, 11);
+
+    expect(ctx.newOrders).toHaveLength(0);
+    expect(getCampaignEstimation({ inventory: closed.inventory, orders: [] }, 'ads', 300, false).estimatedOrders).toBe(0);
   });
 });

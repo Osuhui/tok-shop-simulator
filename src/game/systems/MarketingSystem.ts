@@ -11,6 +11,7 @@ import { calculateExpectedPaymentDay } from '../engine/formulas';
 import { addCash, round2 } from '../engine/cash';
 import { isRuleActive } from '../engine/StoryDirector';
 import { buildAvailableStock, reserveStock } from './InventorySystem';
+import { isShopOpen } from './OpeningSystem';
 import type { DayProcessor } from '../engine/DayProcessor';
 
 export const DURATION: Record<CampaignType, number> = {
@@ -40,8 +41,9 @@ export function getCampaignEstimation(
   state: Pick<GameState, 'inventory' | 'orders'>,
   type: CampaignType,
   spend: number,
+  shopOpen = true,
 ): CampaignEstimation {
-  if (type === 'seo') {
+  if (type === 'seo' || !shopOpen) {
     return { estimatedOrders: 0, estimatedUnits: 0, estimatedRevenue: 0, roi: 0 };
   }
 
@@ -89,6 +91,9 @@ export function startCampaign(
   if (type === 'platformEvent') return { state, error: '平台大促由活动事件触发' };
   if (isRuleActive(state, 'action_lock', 'marketing', day)) {
     return { state, error: '营销活动被剧情锁定，暂时无法启动' };
+  }
+  if (!isShopOpen(state)) {
+    return { state, error: '店铺尚未开业（开业证件未办齐），投流不会带来订单' };
   }
   if (spend < MIN_SPEND[type]) return { state, error: `投入至少 $${MIN_SPEND[type]}` };
   if (state.player.gold < spend) return { state, error: '资金不足' };
@@ -164,6 +169,8 @@ export const marketingProcessor: DayProcessor = (ctx) => {
   for (const cmp of state.campaigns) {
     const active = ctx.day > cmp.startedDay && ctx.day <= cmp.startedDay + cmp.durationDays;
     if (!active) continue;
+    // 与自然流量同口径：未办齐开业证件（店铺未开业）时投放不产生订单；订阅扣费不受影响
+    if (!isShopOpen(state)) continue;
     const shouldGenerate = cmp.type === 'ads'
       || (cmp.type === 'social' && (ctx.day - cmp.startedDay - 1) % 2 === 0);
     if (!shouldGenerate) continue;

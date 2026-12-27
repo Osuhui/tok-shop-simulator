@@ -67,6 +67,15 @@ describe('FinanceSystem.dailySettle（现金制 + 账本恒等）', () => {
     expect(neutral.length).toBeGreaterThan(0);
     expect(expensive.length).toBeLessThan(neutral.length);
     expect(unpriced.length).toBe(neutral.length);
+
+    // SEO 月度订阅：自然流量 +20%，同一价格同一随机种子下订单更多
+    const withSeo = {
+      ...neutralState,
+      campaigns: [{ id: 'cmp-seo', type: 'seo' as const, spend: 200, startedDay: 5, durationDays: 999, monthly: true }],
+    };
+    const seoOrders = FinanceSystem.generateOrganicOrders(withSeo, 10);
+    expect(seoOrders.length).toBeGreaterThan(neutral.length);
+    expect(seoOrders.length).toBeLessThanOrEqual(Math.ceil(neutral.length * 1.3));
   });
 
   it('默认 20% 促销有小数期望增量，50% 保留原概率上限', () => {

@@ -8,6 +8,7 @@ import { MarketingPanel } from '../panels/MarketingPanel';
 describe('MarketingPanel', () => {
   beforeEach(() => {
     useGameStore.setState(createTestState({
+      difficultyId: 'easy',
       player: { ...createTestState().player, shopLevel: 5, day: 10, gold: 10_000 },
       inventory: [{
         productId: 'prod_stanup_cup',

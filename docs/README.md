@@ -50,7 +50,7 @@
 | [Round 13 全弧线深度试玩](playtest/PLAYTEST_ROUND13_DEEP_2026-11-29.md) | 2026-11-29 | 双档全弧线：正常经营通关 + 税务/贷款/营销压力测试 |
 | [Round 14 经营修复验收](playtest/PLAYTEST_ROUND14_FIX_VERIFY_2026-11-30.md) | 2026-11-30 | R13 修复验收；318 项测试、63 局模拟与剩余边界问题 |
 | [Round 15 代码审核与修复验收](playtest/PLAYTEST_ROUND15_AUDIT_FIX_2026-12-27.md) | 2026-12-27 | 审核问题全部修复；335 项测试、0 lint 警告、balance:doc 无 diff |
-| [Round 16 故事线闭合与剧情落地](playtest/PLAYTEST_ROUND16_STORY_ARC_2026-12-27.md) | 2026-12-27 | 完整故事线 11 节点/局；剧情选择全部落地；通关终局评价；346 项测试 + 浏览器试玩 |
+| [Round 16 故事线闭合与剧情落地](playtest/PLAYTEST_ROUND16_STORY_ARC_2026-12-27.md) | 2026-12-27 | 完整故事线 11 节点/局；剧情选择全部落地；通关终局评价；347 项测试 + 桌面/窄屏浏览器试玩 |
 
 > ⚠️ 全部试玩为 **AI 自评**，无真人样本；不同轮次配置不同，数字不可横比。
 

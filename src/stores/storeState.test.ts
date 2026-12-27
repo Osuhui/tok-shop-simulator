@@ -249,6 +249,7 @@ describe('Store 现金账本与持久化', () => {
     const state = useGameStore.getState();
     useGameStore.setState({
       ...createTestState({
+        difficultyId: 'easy',
         player: { ...state.player, shopLevel: 5, day: 10, gold: 10_000 },
       }),
     });
