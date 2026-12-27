@@ -130,4 +130,14 @@ describe('随机事件不做「无风险恒优」选项', () => {
     expect(gamble.successRate).toBeLessThan(1);
     expect(gamble.text).toContain('65%');
   });
+
+  it('供应商限时折扣：预付定金有真实折扣规则，也有抢不到的风险', () => {
+    const c = choice('evt_supplier_discount', 'bulk_buy');
+    expect(c.cost).toBeGreaterThan(0);
+    expect(c.successRate).toBeLessThan(1);
+    expect(c.failEffects.length).toBeGreaterThan(0);
+    expect(c.successEffects.some((e) => e.type === 'rule' && e.rule.kind === 'cost_mult' && e.rule.key === 'sourcing')).toBe(true);
+    expect(c.text).toContain('7 天');
+    expect(c.text).toContain('70%');
+  });
 });

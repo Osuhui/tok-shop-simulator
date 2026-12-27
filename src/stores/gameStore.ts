@@ -918,11 +918,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
       newState = applySaleProceeds(newState);
     }
 
+    // 事件选项可能一次性把健康分扣到 0：立即按「归零直接关店」结束本局
+    const closedByHealth = !soldBusiness && newState.player.healthScore <= 0;
     set({
       ...newState,
       activeEvent: null,
-      gamePhase: soldBusiness ? 'victory' : 'playing',
+      gamePhase: soldBusiness ? 'victory' : closedByHealth ? 'gameOver' : 'playing',
       ...(soldBusiness ? { endReason: 'victory' as const } : {}),
+      ...(closedByHealth ? { endReason: 'healthZero' as const } : {}),
     });
     set(refreshDailyMetrics(get()));
 
@@ -1003,14 +1006,14 @@ function advanceOneDay(
       fxBus.emit('bad', '⚠️ 健康分危急');
       get().addNotification(
         '🚨 健康分危急！',
-        `健康分已降至 ${player.healthScore.toFixed(1)}，低于 2.0 将严重影响达人合作成功率。${healthAdvice}`,
+        `健康分已降至 ${player.healthScore.toFixed(1)}，低于 2.0 将严重影响达人合作成功率；降到 0 平台会直接关店！${healthAdvice}`,
         'danger',
         day,
       );
     } else if (player.healthScore < 3.0 && prevHealth >= 3.0) {
       get().addNotification(
         '⚠️ 健康分警告',
-        `健康分已降至 ${player.healthScore.toFixed(1)}，低于 3.0 会限制达人合作。${healthAdvice}`,
+        `健康分已降至 ${player.healthScore.toFixed(1)}，低于 3.0 会限制达人合作；降到 0 平台会直接关店。${healthAdvice}`,
         'warning',
         day,
       );
@@ -1147,10 +1150,19 @@ function advanceOneDay(
   }
   nextState = { ...nextState, notifications: get().notifications };
 
-  // 破产优先；达标且必出剧情完成后立即通关（与模拟器判定口径一致）。必出剧情 = 当前已触发的幕分叉/收束/终局节点。
+  // 破产优先；随后健康分归零直接关店；达标且必出剧情完成后立即通关（与模拟器判定口径一致）。
+  // 必出剧情 = 当前已触发的幕分叉/收束/终局节点。
   if (nextState.player.gold <= BANKRUPTCY_THRESHOLD) {
     persistDay(nextState);
     set({ ...nextState, gamePhase: 'gameOver', endReason: 'bankrupt' });
+    return;
+  }
+
+  if (nextState.player.healthScore <= 0) {
+    fxBus.emit('bad', '🚫 健康分归零，平台关店');
+    audioManager.playSfx('warning');
+    persistDay({ ...nextState, endReason: 'healthZero' });
+    set({ ...nextState, gamePhase: 'gameOver', endReason: 'healthZero' });
     return;
   }
 

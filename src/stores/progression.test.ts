@@ -257,4 +257,92 @@ describe('通关 / 破产判定', () => {
     expect(useGameStore.getState().gamePhase).toBe('gameOver');
     expect(useGameStore.getState().endReason).toBe('bankrupt');
   });
+
+  it('健康分归零：日结直接关店，结束原因为 healthZero', () => {
+    const s = startGame();
+    useGameStore.setState({
+      player: { ...s.player, day: 20, gold: 5000, healthScore: 0.05 },
+      orders: [],
+      inventory: [],
+      loans: [
+        {
+          id: 'loan-overdue',
+          type: 'payday',
+          principal: 1000,
+          repayAmount: 1300,
+          dueDay: 5,
+          takenDay: 1,
+        },
+      ],
+      storyLog: [],
+      storyFlags: {},
+    });
+
+    useGameStore.getState().skipToNextDay();
+
+    const after = useGameStore.getState();
+    expect(after.gamePhase).toBe('gameOver');
+    expect(after.endReason).toBe('healthZero');
+  });
+
+  it('健康分归零优先于通关：同一天达标也被平台关店', () => {
+    const s = startGame();
+    const goal = s.goal!;
+    useGameStore.setState({
+      player: { ...s.player, day: goal.day - 2, gold: goal.netWorth * 2, shopLevel: goal.shopLevel, healthScore: 0.05 },
+      orders: [],
+      inventory: [],
+      loans: [
+        {
+          id: 'loan-overdue',
+          type: 'payday',
+          principal: 1000,
+          repayAmount: 1300,
+          dueDay: 8,
+          takenDay: 1,
+        },
+      ],
+      storyLog: [...completedRequiredBeats(), ...completedEndBeats()],
+      storyFlags: { endgame_complete: true },
+    });
+
+    useGameStore.getState().skipToNextDay();
+
+    const after = useGameStore.getState();
+    expect(after.gamePhase).toBe('gameOver');
+    expect(after.endReason).toBe('healthZero');
+  });
+
+  it('事件选项把健康分扣到 0：立即关店而不是回到经营中', () => {
+    const s = startGame();
+    useGameStore.setState({
+      player: { ...s.player, day: 12, gold: 5000, healthScore: 0.5 },
+      activeEvent: {
+        id: 'evt_reckless_test',
+        title: '铤而走险',
+        description: '测试健康分归零',
+        type: 'risk',
+        triggerCondition: { probability: 1 },
+        cooldownDays: 1,
+        choices: [
+          {
+            id: 'reckless',
+            text: '硬闯',
+            successRate: 0,
+            cost: 0,
+            successEffects: [],
+            failEffects: [{ type: 'healthScore', value: -1, description: '健康分 -1' }],
+          },
+        ],
+      },
+      gamePhase: 'event',
+    });
+
+    useGameStore.getState().resolveEvent('reckless');
+
+    const after = useGameStore.getState();
+    expect(after.gamePhase).toBe('gameOver');
+    expect(after.endReason).toBe('healthZero');
+    expect(after.activeEvent).toBeNull();
+  });
 });

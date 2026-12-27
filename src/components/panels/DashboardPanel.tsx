@@ -216,8 +216,8 @@ export const DashboardPanel: React.FC<Props> = ({ onClose }) => {
                 {overdueLoans.length > 0
                   ? `当前主要扣分来源：${overdueLoans.length} 笔贷款已逾期。请先处理贷款，不要只盯着订单和差评。`
                   : player.healthScore < 2.0
-                    ? '健康分极低！达人合作成功率大幅下降，请尽快补救。'
-                    : '健康分偏低，继续下降将影响达人合作与店铺流量。'}
+                    ? '健康分极低！归零（0）会被平台直接关店，请立即处理逾期订单、差评与逾期贷款。'
+                    : '健康分偏低，继续下降将影响达人合作与店铺流量；降到 0 平台会直接关店。'}
               </p>
               <div className="mt-2 space-y-1 text-xs">
                 {overdueLoans.length > 0 ? (
@@ -248,7 +248,8 @@ export const DashboardPanel: React.FC<Props> = ({ onClose }) => {
                       {pendingOrders > 0 && <li>立即去「物流」发出 {pendingOrders} 个待处理订单，避免逾期扣分</li>}
                       <li>去「客服」回复差评，提升声誉间接恢复健康</li>
                       <li>当天没有新差评时，声誉每天自动回暖 1 分（最高回到 50）</li>
-                      <li>避免接受高风险事件选项（如山寨商品、违规经营）</li>
+                      <li>避免接受高风险事件选项（如山寨商品、违规经营）；选项标有「健康分可能归零」时不要选</li>
+                      <li>健康分降到 0 会被平台直接关店</li>
                     </ul>
                     <p className="text-slate-400">无逾期订单时，健康分每天恢复 0.1。</p>
                   </>

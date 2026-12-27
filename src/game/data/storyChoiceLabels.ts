@@ -23,6 +23,15 @@ export const STORY_CHOICE_LABELS: Record<string, Record<string, string>> = {
     abandon_goods: '弃货保现金',
     find_agent: '找服务商',
   },
+  buy_fans: {
+    host: '办老客团购',
+    skip: '暂不办团购',
+  },
+  buy_defect: {
+    refund_all: '全额退款并致歉',
+    replace: '换货',
+    ignore: '硬扛不改',
+  },
   act2_fork: {
     expand: '扩张路线（成本 ×1.25 / 流量 ×1.3）',
     steady: '稳健路线（成本 ×0.9 / 流量 ×0.9）',

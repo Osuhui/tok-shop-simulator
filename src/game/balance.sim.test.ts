@@ -190,6 +190,7 @@ function simulate(opts: { identityId?: any; difficultyId?: any; region?: any; us
 
     // 与 Store 一致：先判破产 / 期限 / 通关，再在没有结束的当天发放引导奖励。
     if (state.player.gold <= -500) { outcome = 'bankrupt'; break; }
+    if (state.player.healthScore <= 0) { outcome = 'healthZero'; break; }
     if (state.goal && state.player.day > state.goal.day) { outcome = 'deadline'; break; }
     if (state.goal && state.player.shopLevel >= state.goal.shopLevel) {
       if (computeNetWorth(state) >= state.goal.netWorth) { outcome = 'victory'; break; }

@@ -84,7 +84,8 @@ export const GameScreen: React.FC = () => {
   useEffect(() => { audioManager.configure(storage.getSettings()); }, []);
 
   // 启动游戏循环
-  useGameLoop(gamePhase === 'playing' && onboardingSeen && sandboxDisclaimerSeen && !activeEvent);
+  // 打开全屏面板时自动暂停时间推进：玩家看报表/营销时不会被后台日结和事件突袭
+  useGameLoop(gamePhase === 'playing' && onboardingSeen && sandboxDisclaimerSeen && !activeEvent && !activePanel);
 
   // 首启只标记流程介绍已看过；当前目标直接展示在看板主线卡，不再用全屏流程图打断。
   useEffect(() => {

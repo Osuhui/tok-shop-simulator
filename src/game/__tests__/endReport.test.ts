@@ -310,4 +310,18 @@ describe('EndReport 失败归因', () => {
     expect(m.pendingReceivable).toBe(600);
     expect(m.pendingReceivableOrders).toBe(3);
   });
+
+  it('健康分归零关店：给出健康分归因、F 级与数据证据', () => {
+    const s = state({
+      player: { ...state().player, day: 40, healthScore: 0 },
+      endReason: 'healthZero',
+    });
+    const report = buildEndReport(s, 'healthZero');
+    expect(report.grade).toBe('F');
+    expect(report.gradeLabel).toBe('健康分归零，平台关店');
+    const rule = report.attributions.find((a) => a.id === 'health_zero_closed');
+    expect(rule).toBeTruthy();
+    expect(rule?.evidence).toContain('健康分 0.0');
+    expect(report.attributions[0].id).toBe('health_zero_closed');
+  });
 });

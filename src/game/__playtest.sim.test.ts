@@ -355,6 +355,9 @@ function simulate(
     if (preEventPlayer.gold <= -500) {
       return traceDone(finish('bankruptcy', day, next, netWorth, events, cash, eventStats));
     }
+    if (preEventPlayer.healthScore <= 0) {
+      return traceDone(finish('healthZero', day, next, netWorth, events, cash, eventStats));
+    }
     const goalAchieved = Boolean(
       next.goal &&
       preEventPlayer.shopLevel >= next.goal.shopLevel &&
@@ -417,6 +420,10 @@ function simulate(
     if (next.storyFlags?.sold_business) {
       const soldWorth = computeNetWorth(next);
       return traceDone(finish('victory', day, next, soldWorth, events, cash, eventStats));
+    }
+    // 事件选项可能把健康分扣到 0：与 store 一致，立即按「归零直接关店」结束
+    if (next.player.healthScore <= 0) {
+      return traceDone(finish('healthZero', day, next, computeNetWorth(next), events, cash, eventStats));
     }
     // Store 在事件调度之后、没有事件占用当天时发放引导奖励。
     if (events === eventsBeforeAudit) {
@@ -607,7 +614,7 @@ describe('playtest simulation', () => {
   it('probe：净资产轨迹标定（entrepreneur/normal，忽略通关上限，300 天）', () => {
     // 输出到 sim_diag.txt（PROBE 行），供目标数值标定
     const r = simulate('entrepreneur', 'normal', 'active', true, true);
-    expect(['victory', 'timeout', 'bankruptcy', 'deadline'].includes(r.reason)).toBe(true);
+    expect(['victory', 'timeout', 'bankruptcy', 'deadline', 'healthZero'].includes(r.reason)).toBe(true);
   });
 
   it('标定矩阵：三种策略 × 三档难度（P3-7）', () => {

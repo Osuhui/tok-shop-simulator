@@ -12,6 +12,7 @@ import { useGameStore } from '../../stores/gameStore';
 import { track } from '../../utils/telemetry';
 import { getExpansionScore, getRelationAverage, judgePortrait } from './stagePortrait';
 import { describeStoryChoice } from '../../game/data/storyChoiceLabels';
+import { ALL_STORY_NODES } from '../../game/data/storyNodes';
 
 /** 提取三个转折点 */
 function getTurningPoints(storyLog: StoryLogEntry[]): StoryLogEntry[] {
@@ -35,9 +36,11 @@ function formatTurningPoint(entry: StoryLogEntry): string {
     open_veteran: '老手入场',
     open_student: '校园创业',
   };
-  const nodeName = nodeNames[entry.nodeId] ?? entry.nodeId;
+  const def = ALL_STORY_NODES.find((n) => n.id === entry.nodeId);
+  const nodeName = nodeNames[entry.nodeId] ?? def?.title ?? entry.nodeId;
   const choice = describeStoryChoice(entry.nodeId, entry.choiceId);
-  const choiceText = choice ? choice.split('（')[0] : entry.choiceId;
+  const rawChoiceText = def?.choices.find((c) => c.id === entry.choiceId)?.text;
+  const choiceText = choice ? choice.split('（')[0] : rawChoiceText ? rawChoiceText.split('（')[0] : entry.choiceId;
   return `第 ${entry.day} 天 · ${nodeName}：${choiceText}`;
 }
 

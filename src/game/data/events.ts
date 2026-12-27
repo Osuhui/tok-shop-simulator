@@ -287,16 +287,20 @@ export const EVENTS: GameEvent[] = [
     choices: [
       {
         id: 'bulk_buy',
-        text: 'A. 趁折扣大量采购（投入 $1000-$5000 任意金额）',
-        successRate: 1.0,
+        text: 'A. 预付 $200 包下清仓货（70% 抢到：净赚 $600 且未来 7 天采购价 8 折；30% 没抢到：定金打水漂、健康分 -0.1）',
+        successRate: 0.7,
+        cost: 200,
         successEffects: [
-          { type: 'gold', target: 'player', value: 500, description: '节省了 $500 采购成本（等价收益）' },
+          { type: 'gold', value: 600, description: '转手净赚 $600（已扣定金）' },
+          { type: 'rule', rule: { kind: 'cost_mult', key: 'sourcing', mult: 0.8, days: 7 }, description: '未来 7 天采购价 8 折' },
         ],
-        failEffects: [],
+        failEffects: [
+          { type: 'healthScore', value: -0.1, description: '白折腾一晚，健康分 -0.1' },
+        ],
       },
       {
         id: 'skip_discount',
-        text: 'B. 不采购，保持现金流',
+        text: 'B. 不锁价，保持现金流',
         successRate: 1.0,
         successEffects: [],
         failEffects: [],

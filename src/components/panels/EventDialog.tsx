@@ -10,6 +10,7 @@ export const EventDialog: React.FC = () => {
   const resolveEvent = useGameStore(s => s.resolveEvent);
   const dismissEvent = useGameStore(s => s.dismissEvent);
   const state = useGameStore.getState();
+  const currentHealth = useGameStore(s => s.player.healthScore);
 
   // 检查是否为剧情节点，获取变体文本（必须在早期 return 之前调用 hooks）
   const storyNode = useMemo(() => {
@@ -59,6 +60,11 @@ export const EventDialog: React.FC = () => {
             // 低成功率 + 有失败后果 = 需要一眼看出来的赌局。
             // 光靠灰色小字写"成功率 5%"不够醒目，新手会当成普通选项点下去（Round 11 §3.2）。
             const risky = choice.successRate < 0.5 && choice.failEffects.length > 0;
+            const healthDeltas = [...(choice.successEffects ?? []), ...(choice.failEffects ?? [])]
+              .filter((e) => e.type === 'healthScore')
+              .map((e) => e.value);
+            const minHealthDelta = healthDeltas.length > 0 ? Math.min(...healthDeltas) : 0;
+            const fatalHealth = minHealthDelta < 0 && currentHealth + minHealthDelta <= 0;
             const worstOutcome = risky
               ? choice.failEffects.reduce(
                   (worst, e) => (e.type === 'gold' && e.value < worst ? e.value : worst),
@@ -92,6 +98,11 @@ export const EventDialog: React.FC = () => {
                   <p className="text-xs text-red-400/90 mt-1.5">
                     失败：{choice.failEffects.map((e) => e.description).join('；')}
                     {worstOutcome < 0 && '（可能直接破产）'}
+                  </p>
+                )}
+                {fatalHealth && (
+                  <p className="text-xs font-bold text-red-400 mt-1.5">
+                    🚫 健康分可能归零 → 平台直接关店
                   </p>
                 )}
               </button>

@@ -635,8 +635,8 @@ export interface GameState {
   notifications: Notification[];
   gameSpeed: GameSpeed;
   gamePhase: GamePhase;
-  /** 结束原因（破产 / 超过目标期限 / 通关），仅 gameOver 或 victory 时有意义 */
-  endReason?: 'bankrupt' | 'deadline' | 'victory';
+  /** 结束原因（破产 / 健康分归零关店 / 超过目标期限 / 通关），仅 gameOver 或 victory 时有意义 */
+  endReason?: 'bankrupt' | 'deadline' | 'victory' | 'healthZero';
   activePanel: string | null;
   activeScene: string;
   todayRevenue: number;

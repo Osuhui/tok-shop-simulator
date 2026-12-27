@@ -24,7 +24,7 @@ import { summarizeLedger } from '../engine/cash';
 import { summarizeReceivables } from './Receivables';
 import { summarizeKeyChoices } from '../data/storyChoiceLabels';
 
-export type EndReason = 'bankrupt' | 'deadline' | 'victory' | 'preview';
+export type EndReason = 'bankrupt' | 'healthZero' | 'deadline' | 'victory' | 'preview';
 
 export interface Attribution {
   id: string;
@@ -88,6 +88,8 @@ export interface EndReportMetrics {
   totalFines: number;
   auditRisk: number;
   latePenalty: number;
+  /** 平台健康分（0–5，归零会被平台关店） */
+  healthScore: number;
   /** 近期日均经营利润；优先用流水并剔除采购/升级/办证等一次性支出。 */
   recentDailyProfit: number;
   recentProfitDays: number;
@@ -205,6 +207,7 @@ export function deriveEndMetrics(state: GameState): EndReportMetrics {
     totalReviews,
     negativeReviewRate: totalReviews > 0 ? negativeReviews / totalReviews : 0,
     totalFines: state.player.totalFines,
+    healthScore: state.player.healthScore,
     auditRisk: state.tax.auditRisk,
     latePenalty: state.tax.latePenalty ?? 0,
     recentDailyProfit,
@@ -226,6 +229,22 @@ interface AttributionRule {
 }
 
 const RULES: AttributionRule[] = [
+  // ⓪ 健康分归零：平台关店（新口径：归零直接关店）
+  {
+    id: 'health_zero_closed',
+    severity: 'critical',
+    when: (_m, reason) => reason === 'healthZero',
+    build: (m) => ({
+      symptom: `第 ${m.day} 天健康分归零，平台关闭了你的店铺。`,
+      direct: `累计超时取消 ${m.overdueCancelled} 单、差评 ${m.negativeReviews} 条、罚款 $${m.totalFines.toFixed(0)}——这些都会持续扣健康分（贷款逾期同样会扣）。`,
+      root: '健康分是平台的履约与口碑底线：扣到 0 就不再给整改机会，直接关店。',
+      suggestions: [
+        '待发货订单当天发掉，宁可少接单也别超时（超时 1 单扣 0.2）',
+        '避开会一次性大幅扣健康分的高风险事件选项，先看失败后果再选',
+      ],
+      evidence: `健康分 ${m.healthScore.toFixed(1)} / 5 · 超时取消 ${m.overdueCancelled} 单 · 差评 ${m.negativeReviews} 条 · 罚款 $${m.totalFines.toFixed(0)}`,
+    }),
+  },
   // ① 破产：现金断裂 —— 先把"钱压在哪"讲清楚
   {
     id: 'bankrupt_cashflow',
@@ -434,6 +453,7 @@ function gradeEndReport(
 ): { grade?: EndReportGrade; gradeLabel?: string } {
   if (reason === 'preview') return {};
   if (reason === 'bankrupt') return { grade: 'F', gradeLabel: '资金链断裂' };
+  if (reason === 'healthZero') return { grade: 'F', gradeLabel: '健康分归零，平台关店' };
 
   const netWorthRatio = metrics.targetNetWorth > 0
     ? Math.max(0, metrics.netWorth) / metrics.targetNetWorth
