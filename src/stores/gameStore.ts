@@ -66,6 +66,7 @@ import { EVENTS } from '../game/data/events';
 import { tryTriggerEvent, driveChainEvent, resolveEventChoice } from '../game/engine/EventEngine';
 import {
   pickStoryNode,
+  isWaitingForClosingBeat,
   recordStoryChoice,
   hasPendingStoryBeat,
   isRequiredStoryNode,
@@ -1258,8 +1259,10 @@ function advanceOneDay(
   }
 
   // 随机非链事件（剧情链事件仅由下方按顺序驱动，避免乱序触发）
-  // 若当日已触发故事线节点，跳过随机事件（分帧）
-  if (!storyNode) {
+  // 若当日已触发故事线节点，跳过随机事件（分帧）；收束节点等间隔的日子也保持安静，
+  // 否则多出来的随机事件会把节奏调整变成额外扣血。
+  const waitingClosingBeat = !storyNode && isWaitingForClosingBeat(nextState);
+  if (!storyNode && !waitingClosingBeat) {
     const randomPool = EVENTS.filter((e) => !e.chainId);
     const triggeredEvent = tryTriggerEvent(nextState, randomPool);
     if (triggeredEvent && store.activeEvent === null) {
@@ -1275,7 +1278,7 @@ function advanceOneDay(
   }
 
   // 剧情链按序推进：取当前链（筹备开店链 / 身份链）的下一个可用事件，stage 升序、可重复触发
-  const chainEvent = driveChainEvent(nextState, chainId, EVENTS);
+  const chainEvent = waitingClosingBeat ? null : driveChainEvent(nextState, chainId, EVENTS);
   if (chainEvent && store.activeEvent === null) {
     const eventCooldowns = { ...nextState.eventCooldowns };
     const expiry = nextCooldownDay(nextState, chainEvent);

@@ -77,6 +77,34 @@ const FORK_NODE_IDS = ['act1_first_crisis', 'act2_fork', 'act3_choice'] as const
 /** 90% 后的收束节点 */
 const CLOSING_NODE_IDS = ['act3_last_order', 'act3_season'] as const;
 
+/** 收束节点之间至少空出一天：避免第 3 幕 4 个节点在最后几天连播。 */
+const CLOSING_MIN_GAP_DAYS = 2;
+
+/**
+ * 收束节点是否已和上一个剧情节点错开至少一天。
+ * 只在「中后期提前达标」的窗口（目标日 35%~60%）拉开节奏：
+ * - 超早期碾压局不用刻意拖，（35% 前）让玩家享受速通爽感；
+ * - 临近死线（>60%）不再插空档，避免慢热玩家被节奏调整挤出通关窗口。
+ */
+function isClosingBeatSpaced(state: GameState, nodeId: string): boolean {
+  if (!(CLOSING_NODE_IDS as readonly string[]).includes(nodeId)) return true;
+  const goalDay = state.goal?.day;
+  if (goalDay !== undefined) {
+    const ratio = state.player.day / goalDay;
+    if (ratio < 0.35 || ratio > 0.6) return true;
+  }
+  const log = state.storyLog ?? [];
+  const last = log[log.length - 1];
+  if (!last) return true;
+  return state.player.day - last.day >= CLOSING_MIN_GAP_DAYS;
+}
+
+/** 必出收束节点今天只是在等间隔（不是没有剧情）：这种日子不再叠加随机/链事件 */
+export function isWaitingForClosingBeat(state: GameState): boolean {
+  const node = findRequiredStoryNode(state);
+  return !!node && !isClosingBeatSpaced(state, node.id);
+}
+
 /** 必须让玩家看到的幕分叉、收束与终局节点 */
 const REQUIRED_NODE_IDS = [
   ...FORK_NODE_IDS,
@@ -150,7 +178,11 @@ export function pickStoryNode(state: GameState): GameEvent | null {
 
   // 幕末分叉跨幕保留：阈值落在下一幕起点，必须等玩家做出选择，不能被幕号或上限吞掉。
   const requiredNode = findRequiredStoryNode(state);
-  if (requiredNode) return toGameEvent(requiredNode);
+  if (requiredNode) {
+    // 间隔未到：今天先不弹收束节点，但 hasPendingStoryBeat 仍为 true，通关判定会继续等它
+    if (!isClosingBeatSpaced(state, requiredNode.id)) return null;
+    return toGameEvent(requiredNode);
+  }
 
   if (currentAct === 4) {
     const endNode = ALL_STORY_NODES.find(

@@ -24,7 +24,7 @@ import { CERT_DEFINITION_MAP } from './data/certificates';
 import { IDENTITIES } from './data/identities';
 import { OPENING_CHAIN_ID } from './data/storyChains';
 import { ALL_STORY_NODES } from './data/storyNodes';
-import { pickStoryNode, recordStoryChoice, hasPendingStoryBeat } from './engine/StoryDirector';
+import { pickStoryNode, isWaitingForClosingBeat, recordStoryChoice, hasPendingStoryBeat } from './engine/StoryDirector';
 import { applySaleProceeds } from './systems/FinanceSystem';
 import type { GameState, IdentityId, DifficultyId, RegionId, GameEvent, EventChoice } from './types';
 import { computeNetWorth } from './engine/valuation';
@@ -406,7 +406,7 @@ function simulate(
       const storyNode = pickStoryNode(next);
       if (storyNode) {
         applyEvent(storyNode, 'story');
-      } else {
+      } else if (!isWaitingForClosingBeat(next)) {
         const triggered = tryTriggerEvent(next, EVENTS.filter((e) => !e.chainId));
         if (triggered) {
           applyEvent(triggered, 'random');

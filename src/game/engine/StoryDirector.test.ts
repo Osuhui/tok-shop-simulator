@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { GOALS } from '../data/goals';
 import { createTestState } from '../testFixtures';
 import type { GameState, StoryLogEntry } from '../types';
-import { pickStoryNode, recordStoryChoice, updatePreview } from './StoryDirector';
+import { pickStoryNode, isWaitingForClosingBeat, recordStoryChoice, updatePreview } from './StoryDirector';
 
 function stateAtDay(day: number, storyLog: StoryLogEntry[] = [], storyFlags: Record<string, boolean> = {}): GameState {
   const base = createTestState();
@@ -51,6 +51,7 @@ describe('StoryDirector 剧情可达性', () => {
     expect(pickStoryNode(state)?.id).toBe('act3_choice');
 
     const afterChoice = record(state, 'act3_choice');
+    // 临近死线（最后 30 天）不插空档：节点按原节奏立即推进，不耽误收束
     expect(pickStoryNode(afterChoice)?.id).toBe('act3_last_order');
 
     const afterOrder = record(afterChoice, 'act3_last_order');
@@ -62,9 +63,9 @@ describe('StoryDirector 剧情可达性', () => {
   });
 
   it('提前达标：剩余必出剧情按顺序补齐，终局回顾等主线走完才出现', () => {
-    const base = stateAtDay(20);
+    const base = stateAtDay(40);
     const goalState: GameState = createTestState({
-      player: { ...base.player, day: 20, shopLevel: GOALS.hard.shopLevel, gold: GOALS.hard.netWorth },
+      player: { ...base.player, day: 40, shopLevel: GOALS.hard.shopLevel, gold: GOALS.hard.netWorth },
       identityId: 'entrepreneur',
       goal: { ...GOALS.hard, day: 100 },
       storyLog: [],
@@ -72,8 +73,22 @@ describe('StoryDirector 剧情可达性', () => {
     });
 
     let state = goalState;
-    const order = ['act1_first_crisis', 'act2_fork', 'act3_choice', 'act3_last_order', 'act3_season', 'end_echo'];
-    for (const expected of order) {
+    const order: Array<[string, number]> = [
+      ['act1_first_crisis', 0],
+      ['act2_fork', 0],
+      ['act3_choice', 0],
+      ['act3_last_order', 2],
+      ['act3_season', 2],
+      ['end_echo', 0],
+    ];
+    for (const [expected, gap] of order) {
+      if (gap > 0) {
+        // 收束节点要等间隔；这段空档里 hasPendingStoryBeat 仍为 true，通关判定不会提前放行
+        expect(pickStoryNode(state)).toBeNull();
+        expect(isWaitingForClosingBeat(state)).toBe(true);
+        state = { ...state, player: { ...state.player, day: state.player.day + gap } };
+        expect(isWaitingForClosingBeat(state)).toBe(false);
+      }
       const picked = pickStoryNode(state);
       expect(picked?.id).toBe(expected);
       state = record(state, expected);
