@@ -108,9 +108,9 @@ export const FinancePanel: React.FC<Props> = ({ onClose }) => {
         </div>
       </div>
 
-      {/* 近期现金流水（已在 store 的 cashLedger 里，报表直接展示） */}
+      {/* 近期现金流水（已在 store 的 cashLedger 里，报表直接展示；同日同科目合并，避免批量发货把回款/采购刷屏） */}
       {(() => {
-        const entries = (cashLedger ?? []).slice(-30).reverse();
+        const raw = (cashLedger ?? []).slice(-120).reverse();
         const KIND_TEXT: Record<string, string> = {
           orderRevenue: '订单回款', otherRevenue: '其他收入', refund: '退款', platformFee: '平台佣金',
           influencerCommission: '达人佣金', shipping: '运费', storage: '仓储', operating: '固定成本',
@@ -119,34 +119,46 @@ export const FinancePanel: React.FC<Props> = ({ onClose }) => {
           otherExpense: '其他支出', loanIn: '贷款到账', loanRepay: '还贷', loanPenalty: '罚息',
           taxCollected: '代收税金', taxPaid: '缴税',
         };
+        const groups: { key: string; day: number; kind: string; count: number; amount: number; label?: string }[] = [];
+        const index = new Map<string, (typeof groups)[number]>();
+        for (const e of raw) {
+          const key = `${e.day}|${e.kind}`;
+          let g = index.get(key);
+          if (!g) {
+            g = { key, day: e.day, kind: e.kind, count: 0, amount: 0, label: e.label };
+            index.set(key, g);
+            groups.push(g);
+          }
+          g.count += 1;
+          g.amount += e.amount;
+        }
+        const rows = groups.slice(0, 20);
         return (
           <div className="bg-slate-800/50 rounded-lg p-4 mb-4">
-            <h4 className="text-sm text-slate-400 mb-2">🧾 近期流水（最近 30 笔，账本保留近 {LEDGER_KEEP_DAYS} 天）</h4>
-            {entries.length === 0 ? (
+            <h4 className="text-sm text-slate-400 mb-2">🧾 近期流水（最近 {rows.length} 组，同日同科目已合并；账本保留近 {LEDGER_KEEP_DAYS} 天）</h4>
+            {rows.length === 0 ? (
               <p className="text-xs text-slate-500">暂无流水。</p>
             ) : (
               <div className="space-y-1 text-xs">
-                {(() => {
-                  const seen = new Map<string, number>();
-                  return entries.map((e) => {
-                    const base = `${e.day}|${e.kind}|${e.label ?? ''}|${e.amount}`;
-                    const n = (seen.get(base) ?? 0) + 1;
-                    seen.set(base, n);
-                    const key = `${base}|${n}`;
-                    return (
-                      <div key={key} className="flex justify-between gap-2">
-                        <span className="text-slate-500 shrink-0">Day {e.day}</span>
-                        <span className="text-slate-300 flex-1 truncate">
-                          {KIND_TEXT[e.kind] ?? e.kind}
-                          {e.label ? ` · ${e.label}` : ''}
-                        </span>
-                        <span className={e.amount >= 0 ? 'text-emerald-400 shrink-0' : 'text-red-400 shrink-0'}>
-                          {e.amount >= 0 ? '+' : '−'}${Math.abs(e.amount).toFixed(2)}
-                        </span>
-                      </div>
-                    );
-                  });
-                })()}
+                {rows.map((g) => {
+                  const name = KIND_TEXT[g.kind] ?? g.kind;
+                  const detail = g.count > 1
+                    ? `×${g.count}${g.label ? `（如 ${g.label}）` : ''}`
+                    : g.label ? ` · ${g.label}` : '';
+                  const amount = Math.round(g.amount * 100) / 100;
+                  return (
+                    <div key={g.key} className="flex justify-between gap-2">
+                      <span className="text-slate-500 shrink-0">Day {g.day}</span>
+                      <span className="text-slate-300 flex-1 truncate">
+                        {name}
+                        {detail}
+                      </span>
+                      <span className={amount >= 0 ? 'text-emerald-400 shrink-0' : 'text-red-400 shrink-0'}>
+                        {amount >= 0 ? '+' : '−'}${Math.abs(amount).toFixed(2)}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

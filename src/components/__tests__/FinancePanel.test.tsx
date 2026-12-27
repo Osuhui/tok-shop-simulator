@@ -80,4 +80,25 @@ describe('FinancePanel 近期流水', () => {
     render(<FinancePanel onClose={() => {}} />);
     expect(screen.getByText('暂无流水。')).toBeInTheDocument();
   });
+
+  it('同日同科目合并展示：批量运费不再刷屏，回款与采购仍可见', () => {
+    useGameStore.setState(createTestState({
+      player: { ...createTestState().player, day: 10, gold: 10000 },
+      cashLedger: [
+        { day: 10, kind: 'shipping', amount: -5.99, label: 'ORG-1' },
+        { day: 10, kind: 'shipping', amount: -5.99, label: 'ORG-2' },
+        { day: 10, kind: 'shipping', amount: -5.99, label: 'ORG-3' },
+        { day: 10, kind: 'orderRevenue', amount: 300, label: 'ORD-1' },
+        { day: 9, kind: 'sourcing', amount: -500, label: 'Stan-Up' },
+      ],
+    }));
+
+    render(<FinancePanel onClose={() => {}} />);
+
+    expect(screen.getByText(/运费\s*×3/)).toBeInTheDocument();
+    expect(screen.getByText('−$17.97')).toBeInTheDocument();
+    expect(screen.getByText(/订单回款 · ORD-1/)).toBeInTheDocument();
+    expect(screen.getByText(/采购 · Stan-Up/)).toBeInTheDocument();
+    expect(screen.queryByText(/ORG-2/)).not.toBeInTheDocument();
+  });
 });
