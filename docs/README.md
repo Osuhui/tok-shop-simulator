@@ -59,6 +59,7 @@
 | [Round 22：学生/东南亚整局试玩与终局重开修复](playtest/PLAYTEST_ROUND22_STUDENT_SEA_RESTART_2026-12-27.md) | 2026-12-27 | 学生/东南亚 Day 1→182 试玩；终局「重新开始」真重开、「新一局」保留配置；381 项测试 + 模拟 17 项 |
 | [Round 23：第 3 幕收束节奏拉开](playtest/PLAYTEST_ROUND23_ACT3_PACING_2026-12-27.md) | 2026-12-27 | 收束节点在 35%~60% 窗口隔天推进；等待日不叠随机事件；标定恢复 passive/normal 75% |
 | [Round 24：东南亚 COD / 选品价签 / 单位经济卡口径](playtest/PLAYTEST_ROUND24_SEA_COD_PRICE_2026-12-27.md) | 2026-12-27 | 单位经济补 COD 拒收与保本价；选品页当地建议价+低于保本价警告；采购总价对齐折扣；384 测试 |
+| [Round 25：东南亚最低运费，让新手低价品能赚](playtest/PLAYTEST_ROUND25_SEA_MIN_SHIPPING_2026-12-27.md) | 2026-12-27 | SEA 最低运费 $2，低价品按建议价可赚；Balance_Table 增最低运费列；385 测试 |
 
 > ⚠️ 全部试玩为 **AI 自评**，无真人样本；不同轮次配置不同，数字不可横比。
 

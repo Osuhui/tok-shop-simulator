@@ -57,14 +57,14 @@ p();
 
 p('## 区域经济');
 p();
-p('| 区域 | 解锁（等级/营收） | 客单价 | 平台佣金 | 自然流量/日 | 账期+物流 | 退货率 | COD 拒收 | 仓储费/件·天 |');
-p('|---|---|---|---|---|---|---|---|---|');
+p('| 区域 | 解锁（等级/营收） | 客单价 | 平台佣金 | 自然流量/日 | 账期+物流 | 退货率 | COD 拒收 | 最低运费 | 仓储费/件·天 |');
+p('|---|---|---|---|---|---|---|---|---|---|');
 for (const [id, r] of Object.entries(REGIONS)) {
   p(
     `| ${id} | Lv.${r.unlockRequirement.shopLevel} / $${r.unlockRequirement.totalRevenue.toLocaleString()} | ` +
       `$${r.customerPriceRange[0]}–$${r.customerPriceRange[1]} | ${(r.platformFeeRate * 100).toFixed(0)}% | ` +
       `${r.dailyOrganicTraffic} | ${r.paymentCycle}+${r.logisticsSpeed} 天 | ${(r.returnRate * 100).toFixed(1)}% | ` +
-      `${(r.codRejectRate * 100).toFixed(1)}% | $${r.overseasStorageFee} |`,
+      `${(r.codRejectRate * 100).toFixed(1)}% | $${(r.minShippingCost ?? 5.99).toFixed(2)} | $${r.overseasStorageFee} |`,
   );
 }
 p();

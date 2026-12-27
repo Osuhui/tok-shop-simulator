@@ -176,8 +176,9 @@ export function calculateShippingCost(
 
   const byWeight = totalWeight * region.shippingRates.perKg;
   const byVolume = totalVolume * region.shippingRates.perCubic;
+  const minimum = region.minShippingCost ?? 5.99;
 
-  return Math.round(Math.max(byWeight, byVolume, 5.99) * 100) / 100;
+  return Math.round(Math.max(byWeight, byVolume, minimum) * 100) / 100;
 }
 
 // ============================================================

@@ -64,16 +64,24 @@ describe('SourcingPanel', () => {
     const base = createTestState();
     useGameStore.setState(createTestState({ player: { ...base.player, currentRegion: 'SEA' } }));
     const { container } = render(<SourcingPanel onClose={() => {}} />);
-    const cup = getProduct('prod_stanup_cup')!;
-    const localPrice = calculateSellPrice(cup, 'SEA', 5);
+    const sea = getRegionConfig('SEA');
+    const phone = getProduct('prod_dysoon')!;
+    const localPrice = calculateSellPrice(phone, 'SEA', 5);
     const breakEven = calculateBreakEvenPrice({
-      product: cup,
-      region: getRegionConfig('SEA'),
+      product: phone,
+      region: sea,
       includeEstimated: true,
     });
     expect(localPrice).toBeLessThan(breakEven);
     expect(container.textContent).toContain(`当地建议售价 ${formatGold(localPrice)}`);
     expect(container.textContent).toContain('⚠️低于保本价');
+
+    // 便宜的本地品（水杯）在 SEA 最低运费下调后，按当地建议价不再倒亏
+    const cup = getProduct('prod_stanup_cup')!;
+    const cupPrice = calculateSellPrice(cup, 'SEA', 5);
+    const cupBreakEven = calculateBreakEvenPrice({ product: cup, region: sea, includeEstimated: true });
+    expect(cupPrice).toBeGreaterThanOrEqual(cupBreakEven);
+    expect(container.textContent).toContain(`当地建议售价 ${formatGold(cupPrice)}`);
   });
 
   it('老兵身份：采购总价按身份折扣显示，与真实扣款同口径', () => {

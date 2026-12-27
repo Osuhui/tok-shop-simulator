@@ -21,6 +21,8 @@ export const REGIONS: Record<string, RegionConfig> = {
     supportsCOD: true,
     requiresOverseasWarehouse: false,
     shippingRates: { perKg: 2.5, perCubic: 80 },
+    // 东南亚低客单价市场：尾程起步价 $2（而不是 $5.99），否则便宜货卖一件倒亏一件
+    minShippingCost: 2,
     overseasStorageFee: 0.03,
   },
   UK: {

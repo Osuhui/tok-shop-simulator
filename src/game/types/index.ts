@@ -270,6 +270,8 @@ export interface RegionConfig {
     perKg: number;
     perCubic: number;
   };
+  /** 尾程运费最低收费（缺省 $5.99）；低客单价市场可设更低的起步价 */
+  minShippingCost?: number;
   /** 海外仓仓储费 / 件 / 天 */
   overseasStorageFee: number;
 }

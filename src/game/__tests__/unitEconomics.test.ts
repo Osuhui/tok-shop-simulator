@@ -210,4 +210,22 @@ describe('UnitEconomics 单位经济卡', () => {
     const ukResult = computeUnitEconomics({ product, region: uk, sellingPrice: 30 });
     expect(ukResult.lines.some((l) => l.key === 'codReject')).toBe(false);
   });
+
+  it('SEA 尾程运费最低 $2：当地建议价下，便宜品能赚钱、贵重品仍被标亏', () => {
+    const sea = getRegionConfig('SEA');
+    for (const id of ['prod_stanup_cup', 'prod_decompression_toy', 'prod_novelty_snacks', 'prod_boba_kit']) {
+      const p = getProduct(id)!;
+      const price = calculateSellPrice(p, 'SEA', 5);
+      const result = computeUnitEconomics({ product: p, region: sea, sellingPrice: price });
+      expect(result.settledGrossProfit, `${id} @ ${price}`).toBeGreaterThan(0);
+    }
+    const phone = getProduct('prod_dysoon')!;
+    expect(
+      computeUnitEconomics({ product: phone, region: sea, sellingPrice: calculateSellPrice(phone, 'SEA', 5) })
+        .settledGrossProfit,
+    ).toBeLessThan(0);
+    // UK 维持原来的 $5.99 最低收费
+    const ukShipping = computeUnitEconomics({ product: getProduct('prod_decompression_toy')!, region: uk, sellingPrice: 25 });
+    expect(ukShipping.lines.find((l) => l.key === 'shipping')?.amount).toBe(5.99);
+  });
 });
