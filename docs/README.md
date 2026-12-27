@@ -51,6 +51,7 @@
 | [Round 14 经营修复验收](playtest/PLAYTEST_ROUND14_FIX_VERIFY_2026-11-30.md) | 2026-11-30 | R13 修复验收；318 项测试、63 局模拟与剩余边界问题 |
 | [Round 15 代码审核与修复验收](playtest/PLAYTEST_ROUND15_AUDIT_FIX_2026-12-27.md) | 2026-12-27 | 审核问题全部修复；335 项测试、0 lint 警告、balance:doc 无 diff |
 | [Round 16 故事线闭合与剧情落地](playtest/PLAYTEST_ROUND16_STORY_ARC_2026-12-27.md) | 2026-12-27 | 完整故事线 11 节点/局；剧情选择全部落地；通关终局评价；348 项测试 + 桌面/窄屏浏览器试玩 |
+| [Round 17 深度试玩与建议](playtest/PLAYTEST_ROUND17_DEEP_PLAY_2026-12-27.md) | 2026-12-27 | Day1→66 真实点击试玩；随机事件 15 处「说了没做/双重扣费」全部落地或改写；356 项测试 + 模拟 17 项；参照开罗/模拟城市/星露谷/Startup Company 的升级仪式、账目可见、故事融入、选项取舍四条建议 |
 
 > ⚠️ 全部试玩为 **AI 自评**，无真人样本；不同轮次配置不同，数字不可横比。
 

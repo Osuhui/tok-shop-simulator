@@ -183,8 +183,6 @@ function playerAct(state: GameState, day: number, strategy: Strategy = 'active')
 /** 选项期望收益评分：成功率加权金币效果 - 选择成本 - 库存损失 */
 function choiceScore(choice: EventChoice, state: GameState): number {
   const cost = choice.cost ?? 0;
-  const goldOf = (fx: EventChoice['successEffects']) =>
-    fx.reduce((a, e) => a + (e.type === 'gold' ? e.value : 0), 0);
   const inventoryLoss = choice.successEffects.reduce((sum, effect) => {
     if (effect.type !== 'inventory' || effect.value >= 0) return sum;
     const lostQty = Math.min(-effect.value, state.inventory.reduce((total, item) =>
@@ -196,7 +194,16 @@ function choiceScore(choice: EventChoice, state: GameState): number {
     return sum + lostQty * unitCost;
   }, 0);
   const sr = typeof choice.successRate === 'number' ? choice.successRate : 0.5;
-  return sr * goldOf(choice.successEffects) + (1 - sr) * goldOf(choice.failEffects) - cost - inventoryLoss;
+  // 模拟玩家按“当场净现金”做决定（与旧标定口径一致）。
+  // 唯一例外是借款：借到手不是收入，按“到账本金 − 到期应还”记为净支出，
+  // 否则「借 $1000 还 $1350」会被算成 +$1000 的白拿钱。
+  const stateValueOf = (fx: EventChoice['successEffects']) =>
+    fx.reduce((a, e) => {
+      if (e.type === 'gold') return a + e.value;
+      if (e.type === 'loan') return a + (e.principal - e.repayAmount);
+      return a;
+    }, 0);
+  return sr * stateValueOf(choice.successEffects) + (1 - sr) * stateValueOf(choice.failEffects) - cost - inventoryLoss;
 }
 
 function resolveEvent(state: GameState, event: GameEvent, strategy: Strategy): GameState {
@@ -615,6 +622,7 @@ describe('playtest simulation', () => {
     // 固定随机种子：标定必须可复现，否则 4 局的胜率会在 25%~100% 之间抖动，
     // 断言要么失效要么随机变红。
     const winRate: Record<string, Record<string, number>> = {};
+    const failLines: string[] = [];
     const storyCalibration: string[] = [
       '=== 事件经济标定（每格 4 局，下表为每局平均触发次数 / 现金净变化）===',
     ];
@@ -627,6 +635,19 @@ describe('playtest simulation', () => {
         const wins = rs.filter((r) => r.reason === 'victory').length;
         const rate = wins / TRIALS;
         winRate[st][diff] = rate;
+        rs.forEach((r, idx) => {
+          if (r.reason !== 'victory') {
+            const drains = Object.entries(r.eventBreakdown)
+              .filter(([, v]) => v.goldDelta < 0)
+              .sort((a, b) => a[1].goldDelta - b[1].goldDelta)
+              .slice(0, 4)
+              .map(([id, v]) => `${id}×${v.count}($${Math.round(v.goldDelta)})`)
+              .join(' ');
+            failLines.push(
+              `  [${st}/${diff}] 局#${idx + 1}: ${r.reason} @D${r.day} 现金$${r.gold} Lv.${r.level} 净资产$${Math.round(r.netWorth)} 健康${r.health} 声誉${r.rep} 失血事件: ${drains || '无'}`,
+            );
+          }
+        });
         const days = rs.filter((r) => r.reason === 'victory').map((r) => r.day).sort((a, b) => a - b);
         const median = days.length ? days[Math.floor(days.length / 2)] : null;
         cells.push(`${(rate * 100).toFixed(0)}%${median !== null ? `@D${median}` : ''}`.padEnd(18));
@@ -667,6 +688,9 @@ describe('playtest simulation', () => {
         `active ${(winRate.active.hard * 100).toFixed(0)}% / ` +
         `aggressive ${(winRate.aggressive.hard * 100).toFixed(0)}%`,
     );
+    if (failLines.length > 0) {
+      lines.push('', '—— 未通关明细 ——', ...failLines);
+    }
     writeArtifact('calibration.txt', lines.join('\n') + '\n');
     writeArtifact('story_calibration.txt', storyCalibration.join('\n') + '\n');
     console.log(lines.join('\n'));

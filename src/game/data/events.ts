@@ -30,7 +30,7 @@ export const EVENTS: GameEvent[] = [
       },
       {
         id: 'accept_fine',
-        text: 'B. 认罚下架并缴纳 $500 罚款',
+        text: 'B. 认罚并缴纳 $500 罚款',
         successRate: 1.0,
         successEffects: [
           { type: 'healthScore', target: 'player', value: -0.5, description: '健康分 -0.5' },
@@ -44,10 +44,10 @@ export const EVENTS: GameEvent[] = [
         successRate: 0.4,
         cost: 800,
         successEffects: [
-          { type: 'gold', target: 'player', value: -800, description: '花费 $800，链接恢复' },
+          { type: 'healthScore', target: 'player', value: 0.3, description: '链接恢复，健康分 +0.3' },
         ],
         failEffects: [
-          { type: 'gold', target: 'player', value: -1500, description: '遭遇欺诈，损失 $1500' },
+          { type: 'gold', target: 'player', value: -1500, description: '遭遇欺诈，额外损失 $1500' },
           { type: 'healthScore', target: 'player', value: -1.0, description: '健康分 -1.0' },
         ],
       },
@@ -67,8 +67,9 @@ export const EVENTS: GameEvent[] = [
     choices: [
       {
         id: 'refund_all',
-        text: 'A. 全额退款+赔偿（每单 $5，恢复部分声誉）',
+        text: 'A. 全额退款并致歉（退款 $100，恢复部分声誉）',
         successRate: 1.0,
+        cost: 100,
         successEffects: [
           { type: 'healthScore', target: 'player', value: 0.8, description: '主动担责，健康分+0.8' },
           { type: 'reputation', target: 'player', value: 10, description: '声誉+10' },
@@ -77,9 +78,10 @@ export const EVENTS: GameEvent[] = [
       },
       {
         id: 'ignore',
-        text: 'B. 忽略差评，继续销售',
+        text: 'B. 忽略差评，继续销售（平台扣保证金 $200）',
         successRate: 1.0,
         successEffects: [
+          { type: 'gold', target: 'player', value: -200, description: '平台扣保证金 $200' },
           { type: 'healthScore', target: 'player', value: -1.5, description: '健康分 -1.5' },
           { type: 'reputation', target: 'player', value: -20, description: '声誉 -20' },
         ],
@@ -107,13 +109,13 @@ export const EVENTS: GameEvent[] = [
         successRate: 1.0,
         cost: 300,
         successEffects: [
-          { type: 'gold', target: 'player', value: -300, description: '支付 $300 关税和罚款' },
+          { type: 'reputation', target: 'player', value: 3, description: '按时补税，声誉 +3' },
         ],
         failEffects: [],
       },
       {
         id: 'abandon',
-        text: 'B. 弃货（损失库存，但避免更大损失）',
+        text: 'B. 不补文件，等海关处理（不花钱，但延迟发货，声誉 -10）',
         successRate: 1.0,
         successEffects: [
           { type: 'reputation', target: 'player', value: -10, description: '声誉 -10（延迟发货）' },
@@ -203,21 +205,22 @@ export const EVENTS: GameEvent[] = [
     choices: [
       {
         id: 'borrow_loan',
-        text: 'A. 向"极速贷"借高利贷（借 $5000，30天后还 $7000）',
+        text: 'A. 向"极速贷"借高利贷（借 $5000，30 天后还 $7500）',
         successRate: 1.0,
         successEffects: [
-          { type: 'gold', target: 'player', value: 5000, description: '获得 $5000 贷款' },
+          { type: 'loan', principal: 5000, repayAmount: 7500, dueInDays: 30, loanType: 'payday', description: '极速贷到账 $5000，30 天后还 $7500' },
           { type: 'reputation', target: 'player', value: 15, description: '成功履约，声誉大涨 +15' },
         ],
         failEffects: [],
       },
       {
         id: 'find_investor',
-        text: 'B. 寻找投资人让出 20% 店铺股份（获得 $10000，永久降低 20% 收入）',
+        text: 'B. 寻找投资人让出 5% 店铺股份（获得 $10000，永久分出 5% 利润）',
         successRate: 0.8,
         successEffects: [
           { type: 'gold', target: 'player', value: 10000, description: '获得 $10000 投资' },
           { type: 'reputation', target: 'player', value: 30, description: '成功扩张，声誉大涨 +30' },
+          { type: 'pact', pact: { kind: 'investor', share: 0.05, note: '投资人占 5% 利润分成' }, description: '融资入账，此后每日盈利分出 5%' },
         ],
         failEffects: [
           { type: 'healthScore', target: 'player', value: -2.0, description: '投资人撤资，店铺崩溃' },
@@ -314,8 +317,9 @@ export const EVENTS: GameEvent[] = [
     choices: [
       {
         id: 'prepare_stock',
-        text: 'A. 紧急备货以应对流量（建议库存 > 100件）',
+        text: 'A. 提前备货、全员加班接住流量（垫付加班费 $200，额外收入 $1200）',
         successRate: 1.0,
+        cost: 200,
         successEffects: [
           { type: 'reputation', target: 'player', value: 15, description: '声誉 +15' },
           { type: 'gold', target: 'player', value: 1200, description: '推荐期额外收入 $1200' },
@@ -415,17 +419,20 @@ export const EVENTS: GameEvent[] = [
     choices: [
       {
         id: 'accept_hike',
-        text: 'A. 接受涨价（每单成本增加）',
+        text: 'A. 接受涨价（未来 15 天每单运费 +12%）',
         successRate: 1.0,
-        successEffects: [],
+        successEffects: [
+          { type: 'rule', rule: { kind: 'cost_mult', key: 'shipping', mult: 1.12, days: 15 }, description: '运费上涨 12%，持续 15 天' },
+        ],
         failEffects: [],
       },
       {
         id: 'switch_carrier',
-        text: 'B. 更换物流商（$500 切换费，但运费降低 20%）',
+        text: 'B. 更换物流商（$500 切换费，成功则未来 30 天运费 −20%）',
         successRate: 0.7,
         successEffects: [
           { type: 'gold', target: 'player', value: -500, description: '切换费用 $500' },
+          { type: 'rule', rule: { kind: 'cost_mult', key: 'shipping', mult: 0.8, days: 30 }, description: '切换成功，未来 30 天运费 −20%' },
         ],
         failEffects: [
           { type: 'gold', target: 'player', value: -500, description: '切换失败，费用不退' },
@@ -447,7 +454,7 @@ export const EVENTS: GameEvent[] = [
     choices: [
       {
         id: 'match_offer',
-        text: 'A. 匹配竞品佣金（提高至 30%）',
+        text: 'A. 加价挽留达人（成功率 70%：成功声誉 +5；失败付 $300 谈判成本）',
         successRate: 0.7,
         successEffects: [
           { type: 'reputation', target: 'player', value: 5, description: '达人回心转意' },
@@ -661,11 +668,12 @@ export const EVENTS: GameEvent[] = [
     choices: [
       {
         id: 'sign_deal',
-        text: 'A. 签约锁定优惠运费（预付 $800）',
+        text: 'A. 签约锁定优惠运费（预付 $800，未来 90 天运费 −20%）',
         successRate: 0.9,
         successEffects: [
           { type: 'gold', target: 'player', value: -800, description: '预付保证金 $800' },
           { type: 'reputation', target: 'player', value: 5, description: '供应链更稳定 +5' },
+          { type: 'rule', rule: { kind: 'cost_mult', key: 'shipping', mult: 0.8, days: 90 }, description: '长约生效，未来 90 天运费 −20%' },
         ],
         failEffects: [
           { type: 'gold', target: 'player', value: -800, description: '物流商跑路，保证金打水漂' },
@@ -811,10 +819,11 @@ export const EVENTS: GameEvent[] = [
     choices: [
       {
         id: 'team_up',
-        text: 'A. 组队！用分成换设计支持',
+        text: 'A. 组队！分 5% 利润换设计支持',
         successRate: 1.0,
         successEffects: [
           { type: 'reputation', target: 'player', value: 8, description: '内容升级，声誉 +8' },
+          { type: 'pact', pact: { kind: 'partner', share: 0.05, note: '同学分走 5% 利润' }, description: '组队生效，此后每日盈利分出 5%' },
         ],
         failEffects: [],
       },
@@ -953,11 +962,11 @@ export const EVENTS: GameEvent[] = [
     choices: [
       {
         id: 'borrow',
-        text: 'A. 借 $1000 周转（手续费 $100，现金净 +$900）',
+        text: 'A. 借 $1000 周转（手续费 $100，30 天后还 $1350）',
         successRate: 1.0,
         cost: 100,
         successEffects: [
-          { type: 'gold', target: 'player', value: 1000, description: '极速贷到账 $1000' },
+          { type: 'loan', principal: 1000, repayAmount: 1350, dueInDays: 30, loanType: 'payday', description: '极速贷到账 $1000，30 天后还 $1350' },
         ],
         failEffects: [],
       },

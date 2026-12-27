@@ -2,7 +2,7 @@
 // 统一效果总线:GameCommand 判别联合的纯函数分发器
 // 所有系统/事件/剧情链施加效果都经此一处,保证"加一个剧情能真影响状态"
 // ============================================================
-import type { GameState, GameCommand, CertId, RelationId, RuleEffect } from '../types';
+import type { GameState, GameCommand, CertId, RelationId, RuleEffect, Loan } from '../types';
 import { addCash } from './cash';
 import { appendNotification } from '../systems/NotificationSystem';
 
@@ -123,6 +123,26 @@ export function applyCommand(state: GameState, cmd: GameCommand): GameState {
           [cmd.target as RelationId]: { trust: newTrust, tags: newTags },
         },
       };
+    }
+
+    // 事件里的借款（剧情/随机事件选项）：必须落成真实贷款记录并走 loanIn 入账，
+    // 否则「借 $5000，30 天后还 $7000」只会免费加钱，教学上就是错的。
+    case 'loan': {
+      const day = state.player.day;
+      const loan: Loan = {
+        id: `loan-${day}-${state.loans.length}-${cmd.principal}`,
+        type: cmd.loanType ?? 'payday',
+        principal: cmd.principal,
+        repayAmount: cmd.repayAmount,
+        dueDay: day + cmd.dueInDays,
+        takenDay: day,
+      };
+      return addCash(
+        { ...state, loans: [...state.loans, loan] },
+        cmd.principal,
+        'loanIn',
+        { day, label: cmd.description ?? '事件借款' },
+      );
     }
 
     // 未知指令：编译期穷尽检查（新增 GameCommand 分支必须在此实现）

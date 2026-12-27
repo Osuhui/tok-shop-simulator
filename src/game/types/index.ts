@@ -61,6 +61,7 @@ export type GameCommand =
   | { type: 'applyCertificate'; certId: CertId; description?: string } // 剧情链"一键申请办证"：store 层经 applyCertificate 施加（扣费+进入办理中+防重）
   | { type: 'sendMessage'; from: string; title: string; body: string; description?: string }
   // 故事线新增指令（附录 C.2.2）
+  | { type: 'loan'; principal: number; repayAmount: number; dueInDays: number; loanType?: 'payday' | 'bank'; description?: string }
   | { type: 'flag'; id: string; value?: boolean; description?: string }
   | { type: 'rule'; rule: RuleEffect; description?: string }
   | { type: 'pact'; pact: Omit<Pact, 'sinceDay'>; description?: string }

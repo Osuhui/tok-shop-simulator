@@ -33,7 +33,7 @@ export const NAV_GLOSSARY: Record<string, string> = {
   talent: '联系网红/博主合作带货，能快速引来大波订单。',
   orders: '查看和处理所有订单，去发货、跟进物流。',
   logistics: '选择承运商、发出待处理订单，跟踪在途包裹。',
-  finance: '查看现金流水、回款、贷款与盈亏账本。',
+  finance: '查看现金余额、今日盈亏、回款与固定成本。',
   shop: '升级店铺等级、解锁新区域和功能。',
   tax: '处理 VAT/销售税申报与稽查，漏报会累积风险。',
   compliance: '申请开店和运营所需的各种资质证件。',
