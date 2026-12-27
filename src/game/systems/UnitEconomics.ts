@@ -27,7 +27,8 @@ export type UnitCostKey =
   | 'influencerCommission'
   | 'paymentFee'
   | 'shipping'
-  | 'returnAmortization';
+  | 'returnAmortization'
+  | 'codReject';
 
 export interface UnitCostLine {
   key: UnitCostKey;
@@ -107,7 +108,10 @@ export function calculateBreakEvenPrice(input: {
     refundRate +
     influencerRate +
     (input.includeEstimated ? PAYMENT_FEE_RATE : 0);
-  const denominator = 1 - takeRate;
+  // 货到付款（COD）市场：被拒收的单收不到货款，还要搭上货与运费，
+  // 所以保本价必须把拒收率也摊进去，否则 SEA 的「保本价」会明显偏低。
+  const codKeep = region.supportsCOD ? Math.max(0.01, 1 - region.codRejectRate) : 1;
+  const denominator = (1 - takeRate) * codKeep;
   if (denominator <= 0.01) return Number.POSITIVE_INFINITY;
   return round2(fixed / denominator);
 }
@@ -186,6 +190,21 @@ export function computeUnitEconomics(input: UnitEconomicsInput): UnitEconomicsRe
       amount: round2(influencerCommission),
       estimated: false,
       note: '达人订单回款时按成交额扣（已计入结算）',
+    });
+  }
+
+  // 货到付款拒收：按成交口径的期望损耗（拒收单收不到货款、平台佣金也不收）
+  const codRejectRate = region.supportsCOD ? region.codRejectRate : 0;
+  if (codRejectRate > 0) {
+    const codTakeRate = region.platformFeeRate + refundRate + influencerRate;
+    const codRejectLoss =
+      unitPrice * quantity * codRejectRate * Math.max(0, 1 - codTakeRate);
+    lines.push({
+      key: 'codReject',
+      label: `COD 拒收损耗 ${(codRejectRate * 100).toFixed(0)}%`,
+      amount: round2(codRejectLoss),
+      estimated: false,
+      note: '货到付款被拒收：货和运费打水漂，收不到货款（已计入结算）',
     });
   }
 

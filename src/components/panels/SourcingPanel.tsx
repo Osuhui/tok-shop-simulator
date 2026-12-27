@@ -4,6 +4,10 @@ import { Button } from '../ui/Button';
 import { ClickableCard } from '../ui/ClickableCard';
 import { useGameStore } from '../../stores/gameStore';
 import { getProductsByRegion, getProduct } from '../../game/data/products';
+import { getRegionConfig } from '../../game/data/regions';
+import { calculatePurchaseCost, calculateSellPrice } from '../../game/engine/formulas';
+import { calculateBreakEvenPrice } from '../../game/systems/UnitEconomics';
+import { purchaseDiscount } from '../../game/systems/SourcingSystem';
 import { formatGold } from '../../utils/format';
 import type { Product, WarehouseType } from '../../game/types';
 
@@ -13,6 +17,7 @@ export const SourcingPanel: React.FC<Props> = ({ onClose }) => {
   const player = useGameStore(s => s.player);
   const inventory = useGameStore(s => s.inventory);
   const purchaseProduct = useGameStore(s => s.purchaseProduct);
+  const discount = useGameStore(s => purchaseDiscount(s));
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [quantity, setQuantity] = useState(50);
   const [warehouseType, setWarehouseType] = useState<WarehouseType>('self');
@@ -36,12 +41,12 @@ export const SourcingPanel: React.FC<Props> = ({ onClose }) => {
     return '原价';
   };
 
+  const regionConfig = getRegionConfig(player.currentRegion);
+
   const calculateTotal = (): number => {
     if (!selectedProduct) return 0;
-    let unitCost = selectedProduct.cost;
-    if (quantity >= 500) unitCost *= 0.8;
-    else if (quantity >= 100) unitCost *= 0.9;
-    return Math.round(unitCost * quantity * 100) / 100;
+    // 与真实扣款同口径：身份折扣 + 批量折扣 + 剧情采购规则
+    return calculatePurchaseCost(selectedProduct, quantity, discount);
   };
 
   return (
@@ -75,25 +80,33 @@ export const SourcingPanel: React.FC<Props> = ({ onClose }) => {
       </div>
       {/* 商品列表 */}
       <div className="grid grid-cols-2 md:grid-cols-3 gap-2 mb-4 max-h-64 overflow-y-auto">
-        {products.map(product => (
-          <ClickableCard
-            key={product.id}
-            onClick={() => setSelectedProduct(product)}
-            ariaLabel={`选择商品 ${product.name}`}
-            className={`p-3 rounded-lg border cursor-pointer transition-all ${
-              selectedProduct?.id === product.id
-                ? 'border-purple-500 bg-purple-500/10'
-                : 'border-slate-700 bg-slate-800/50 hover:border-slate-600'
-            }`}
-          >
-            <p className="text-sm text-slate-200 font-medium truncate">{product.name}</p>
-            <p className="text-xs text-slate-500 mt-0.5">
-              {product.category} · {product.riskLevel === 'counterfeit' ? '⚠️山寨' : product.riskLevel === 'whiteLabel' ? '白牌' : '正品'}
-            </p>
-            <p className="text-xs text-amber-400 mt-1">采购价 {formatGold(product.cost)}</p>
-            <p className="text-xs text-slate-500">建议售价 {formatGold(product.basePrice)}</p>
-          </ClickableCard>
-        ))}
+        {products.map(product => {
+          const localSuggested = calculateSellPrice(product, player.currentRegion, player.healthScore);
+          const breakEven = calculateBreakEvenPrice({ product, region: regionConfig, includeEstimated: true });
+          const belowBreakEven = localSuggested < breakEven;
+          return (
+            <ClickableCard
+              key={product.id}
+              onClick={() => setSelectedProduct(product)}
+              ariaLabel={`选择商品 ${product.name}`}
+              className={`p-3 rounded-lg border cursor-pointer transition-all ${
+                selectedProduct?.id === product.id
+                  ? 'border-purple-500 bg-purple-500/10'
+                  : 'border-slate-700 bg-slate-800/50 hover:border-slate-600'
+              }`}
+            >
+              <p className="text-sm text-slate-200 font-medium truncate">{product.name}</p>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {product.category} · {product.riskLevel === 'counterfeit' ? '⚠️山寨' : product.riskLevel === 'whiteLabel' ? '白牌' : '正品'}
+              </p>
+              <p className="text-xs text-amber-400 mt-1">采购价 {formatGold(product.cost)}</p>
+              <p className="text-xs text-slate-500">
+                当地建议售价 {formatGold(localSuggested)}
+                {belowBreakEven && <span className="text-rose-400"> · ⚠️低于保本价</span>}
+              </p>
+            </ClickableCard>
+          );
+        })}
       </div>
 
       {/* 采购配置 */}

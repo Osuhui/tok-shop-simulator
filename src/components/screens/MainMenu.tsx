@@ -19,7 +19,7 @@ const DIFFICULTY_OPTS: { id: DifficultyId; label: string; desc: string; icon: st
 ];
 
 const REGION_OPTS: { id: RegionId; name: string; desc: string; icon: string }[] = [
-  { id: 'SEA', name: '东南亚', desc: 'GST 免税 · 新手友好', icon: '🌏' },
+  { id: 'SEA', name: '东南亚', desc: 'GST 免税 · 低客单价', icon: '🌏' },
   { id: 'UK', name: '英国', desc: 'VAT 20% · 合规必修课', icon: '🇬🇧' },
   { id: 'US', name: '美国', desc: '高客单价 · 大市场', icon: '🇺🇸' },
 ];

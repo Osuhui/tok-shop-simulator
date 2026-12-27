@@ -2,7 +2,13 @@
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { SourcingPanel } from '../panels/SourcingPanel';
+import { fireEvent } from '@testing-library/react';
 import { useGameStore } from '../../stores/gameStore';
+import { calculatePurchaseCost, calculateSellPrice } from '../../game/engine/formulas';
+import { getProduct } from '../../game/data/products';
+import { getRegionConfig } from '../../game/data/regions';
+import { calculateBreakEvenPrice } from '../../game/systems/UnitEconomics';
+import { formatGold } from '../../utils/format';
 import { createTestState } from '../../game/testFixtures';
 
 describe('SourcingPanel', () => {
@@ -52,5 +58,37 @@ describe('SourcingPanel', () => {
     render(<SourcingPanel onClose={() => {}} />);
     // 采购按钮可能在面板中显示，不做强制要求
     expect(true).toBe(true);
+  });
+
+  it('东南亚：展示当地建议售价（按区域客单价）并标出低于保本价的商品', () => {
+    const base = createTestState();
+    useGameStore.setState(createTestState({ player: { ...base.player, currentRegion: 'SEA' } }));
+    const { container } = render(<SourcingPanel onClose={() => {}} />);
+    const cup = getProduct('prod_stanup_cup')!;
+    const localPrice = calculateSellPrice(cup, 'SEA', 5);
+    const breakEven = calculateBreakEvenPrice({
+      product: cup,
+      region: getRegionConfig('SEA'),
+      includeEstimated: true,
+    });
+    expect(localPrice).toBeLessThan(breakEven);
+    expect(container.textContent).toContain(`当地建议售价 ${formatGold(localPrice)}`);
+    expect(container.textContent).toContain('⚠️低于保本价');
+  });
+
+  it('老兵身份：采购总价按身份折扣显示，与真实扣款同口径', () => {
+    const base = createTestState();
+    useGameStore.setState(
+      createTestState({
+        identityId: 'veteran',
+        player: { ...base.player, currentRegion: 'UK', gold: 5000 },
+      }),
+    );
+    const { container } = render(<SourcingPanel onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: /Stan-Up Mega Cup/ }));
+    const cup = getProduct('prod_stanup_cup')!;
+    const expected = calculatePurchaseCost(cup, 50, 0.9);
+    expect(container.textContent).toContain(`总价：${formatGold(expected)}`);
+    expect(container.textContent).not.toContain(`总价：${formatGold(cup.cost * 50)}`);
   });
 });

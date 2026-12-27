@@ -3,7 +3,7 @@ import { Panel } from '../ui/Panel';
 import { useGameStore } from '../../stores/gameStore';
 import { getProduct } from '../../game/data/products';
 import { getRegionConfig } from '../../game/data/regions';
-import { calculateDailyFixedCost, getSellingPriceRange } from '../../game/engine/formulas';
+import { calculateDailyFixedCost, calculateSellPrice, getSellingPriceRange } from '../../game/engine/formulas';
 import { getActiveRuleMults } from '../../game/engine/StoryDirector';
 import { round2 } from '../../game/engine/cash';
 import {
@@ -52,7 +52,10 @@ export const UnitEconomicsPanel: React.FC<Props> = ({ onClose }) => {
 
   // 试算价：默认取该 SKU 当前售价（未定价时取建议价）
   const defaultPrice = selected
-    ? (selected.sellingPrice ?? getProduct(selected.productId)?.basePrice ?? 0)
+    ? (selected.sellingPrice ??
+      (getProduct(selected.productId)
+        ? calculateSellPrice(getProduct(selected.productId)!, player.currentRegion, player.healthScore)
+        : 0))
     : 0;
   const [trialPrice, setTrialPrice] = useState<number>(defaultPrice);
   const [baselinePrice, setBaselinePrice] = useState<number>(defaultPrice);
@@ -295,7 +298,7 @@ export const UnitEconomicsPanel: React.FC<Props> = ({ onClose }) => {
           <span className="text-amber-300 font-mono"> ≈{formatGold(result.realBreakEvenPrice)}</span>。
         </p>
         <p className="text-[11px] text-slate-500">
-          已进结算的项：实际采购、平台佣金、尾程运费、退款摊销{channel === 'influencer' ? '、达人佣金' : ''}。卡面毛利用的是<span className="text-slate-300">保守口径</span>
+          已进结算的项：实际采购、平台佣金、尾程运费、退款摊销{channel === 'influencer' ? '、达人佣金' : ''}{region.supportsCOD ? `、COD 拒收 ${(region.codRejectRate * 100).toFixed(0)}%` : ''}。卡面毛利用的是<span className="text-slate-300">保守口径</span>
           （把 ≈ 项也先扣掉），宁可少算利润，也别在真实世界被打脸。
         </p>
       </div>

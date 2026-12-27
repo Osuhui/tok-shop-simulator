@@ -186,4 +186,28 @@ describe('UnitEconomics 单位经济卡', () => {
     expect(triple.totalCost / 3).toBeLessThanOrEqual(single.totalCost);
     expect(triple.grossProfit).toBeGreaterThan(single.grossProfit * 3 - 0.01);
   });
+
+  it('SEA 货到付款：COD 拒收损耗进成本，保本价按拒收率抬高', () => {
+    const sea = getRegionConfig('SEA');
+    const noCodRegion = { ...sea, supportsCOD: false };
+    const withCod = calculateBreakEvenPrice({ product, region: sea });
+    const noCod = calculateBreakEvenPrice({ product, region: noCodRegion });
+    expect(withCod).toBeGreaterThan(noCod);
+    expect(withCod / noCod).toBeCloseTo(1 / (1 - sea.codRejectRate), 2);
+
+    const result = computeUnitEconomics({ product, region: sea, sellingPrice: 15 });
+    const line = result.lines.find((l) => l.key === 'codReject');
+    expect(line).toBeTruthy();
+    expect(line!.amount).toBeCloseTo(
+      15 * sea.codRejectRate * (1 - sea.platformFeeRate - sea.returnRate),
+      1,
+    );
+    // 在含 COD 拒收的保本价上，结算口径贡献应为 0
+    const atBreakEven = computeUnitEconomics({ product, region: sea, sellingPrice: withCod });
+    expect(Math.abs(atBreakEven.settledGrossProfit)).toBeLessThan(0.05);
+
+    // 非 COD 市场（英国）不出现这条成本
+    const ukResult = computeUnitEconomics({ product, region: uk, sellingPrice: 30 });
+    expect(ukResult.lines.some((l) => l.key === 'codReject')).toBe(false);
+  });
 });
