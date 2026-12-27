@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { writeFileSync, mkdirSync } from 'fs';
+import { writeFileSync, mkdirSync, readFileSync } from 'fs';
 import { useGameStore } from '../stores/gameStore';
 import { runDay } from './engine/DayProcessor';
 import { EVENTS } from './data/events';
@@ -302,6 +302,7 @@ function simulate(
   strategy: Strategy = 'active',
   trace = false,
   probe = false,
+  pacing = false,
 ): SimResult {
   useGameStore.getState().initNewGame({ identityId, difficultyId, region: REGION });
   let state: GameState = useGameStore.getState();
@@ -317,6 +318,7 @@ function simulate(
   };
   const cash: Record<number, number> = {};
   const traceLines: string[] = [];
+  const pacingLines: string[] = [];
   const traceDone = (r: SimResult) => {
     if (trace) {
       writeArtifact('sim_diag.txt', traceLines.join('\n'));
@@ -420,6 +422,15 @@ function simulate(
       traceLines.push(
         `D${day} gold=${Math.round(state.player.gold)} rev=${ctx.todayRevenue} exp=${ctx.todayExpenses} pend=${pending} invQty=${invQty} loans=${state.loans.length} overdue=${ctx.overdueCount}`,
       );
+    }
+    if (pacing && day <= 16) {
+      const pending = state.orders.filter((o) => o.status === 'pending').length;
+      const invQtyQ = state.inventory.reduce((a, i) => a + i.quantity, 0);
+      const invQtyInbound = state.inventory.reduce((a, i) => a + i.inboundQuantity, 0);
+      pacingLines.push(
+        `D${day} Lv${state.player.shopLevel} 金币$${Math.round(state.player.gold)} 营收$${Math.round(ctx.todayRevenue)} 新单${ctx.newOrders.length} 事件${events - eventsBeforeAudit} 库存${invQtyQ}+在途${invQtyInbound} 待发${pending} ${isShopOpen(state) ? '已开业' : '筹备中'}`,
+      );
+      if (day === 16) writeArtifact('pacing.txt', pacingLines.join('\n') + '\n');
     }
     const p = state.player;
     netWorth = computeNetWorth(state);
@@ -757,5 +768,13 @@ describe('playtest simulation', () => {
       const diff = Math.abs(netWorthAfter - netWorthBefore);
       expect(diff).toBeLessThan(netWorthBefore * 0.1); // 误差不超过 10%
     }
+  });
+
+  it('前期节奏（Day 2–16，创业者/标准/主动）写入 tests/artifacts/pacing.txt', () => {
+    simulate('entrepreneur', 'normal', 'active', false, false, true);
+    const raw = readFileSync(`${ARTIFACTS}/pacing.txt`, 'utf8').trim().split(String.fromCharCode(10));
+    expect(raw.length).toBe(15);
+    expect(raw[0]).toMatch(/^D2 /);
+    expect(raw[raw.length - 1]).toMatch(/^D16 /);
   });
 });
