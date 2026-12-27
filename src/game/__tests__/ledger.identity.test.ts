@@ -142,3 +142,18 @@ describe('现金账本恒等式', () => {
     expect(goldAfterFirst).toBeGreaterThan(0);
   });
 });
+
+describe('现金账本保留窗口（近 30 天）', () => {
+  it('30 天内的流水保留，超窗口的旧条目在下次记账时裁掉', () => {
+    const s0 = createTestState({ player: { ...createTestState().player, day: 1, gold: 1000 } });
+    const s1 = addCash(s0, 100, 'orderRevenue', { day: 1 });
+    const s30 = addCash({ ...s1, player: { ...s1.player, day: 30 } }, 200, 'orderRevenue', { day: 30 });
+    // day 30 - 30 = 0，day 1 的流水仍在窗口内
+    expect(s30.cashLedger.some((e) => e.day === 1)).toBe(true);
+    expect(s30.cashLedger.some((e) => e.day === 30)).toBe(true);
+    const s32 = addCash({ ...s30, player: { ...s30.player, day: 32 } }, 50, 'orderRevenue', { day: 32 });
+    expect(s32.cashLedger.some((e) => e.day === 1)).toBe(false);
+    expect(s32.cashLedger.some((e) => e.day === 30)).toBe(true);
+    expect(s32.cashLedger.some((e) => e.day === 32)).toBe(true);
+  });
+});

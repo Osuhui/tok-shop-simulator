@@ -48,7 +48,7 @@ import {
   takeLoan as takeLoanFn,
   repayLoan as repayLoanFn,
 } from '../game/systems/LoanSystem';
-import { startCampaign as startCampaignFn } from '../game/systems/MarketingSystem';
+import { startCampaign as startCampaignFn, cancelCampaign as cancelCampaignFn } from '../game/systems/MarketingSystem';
 import { selectCarrier as selectCarrierFn } from '../game/systems/CarriersSystem';
 import { addCash, ledgerForDay, round2, summarizeLedger } from '../game/engine/cash';
 import { applySaleProceeds } from '../game/systems/FinanceSystem';
@@ -141,6 +141,7 @@ interface GameStore extends GameState {
 
   // 营销
   startCampaign: (type: CampaignType, spend: number) => { success: boolean; message: string };
+  cancelCampaign: (campaignId: string) => { success: boolean; message: string };
 
   // 促销（Phase 2-2）
   startPromotion: (productId: string, warehouseType: 'self' | 'overseas', discountPercent: number, durationDays: number) => { success: boolean; message: string };
@@ -680,6 +681,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set(refreshDailyMetrics(get()));
     get().addNotification('营销活动', `已启动${type === 'ads' ? '投流广告' : type === 'social' ? '社媒推广' : 'SEO 优化'}，投入 $${spend}；明日起生效`, 'success');
     return { success: true, message: `已投入 $${spend}，明日起生效` };
+  },
+
+  cancelCampaign: (campaignId) => {
+    const store = get();
+    if (store.gamePhase !== 'playing') return { success: false, message: actionBlockedMessage(store.gamePhase) };
+    const { state: next, error } = cancelCampaignFn(store, campaignId);
+    if (error) return { success: false, message: error };
+    set({ campaigns: next.campaigns });
+    return { success: true, message: '已停止活动：已投费用不退，明日起不再产生订单/扣费' };
   },
 
   // === 促销（Phase 2-2）===

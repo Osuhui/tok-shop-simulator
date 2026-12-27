@@ -37,4 +37,16 @@ describe('MarketingPanel', () => {
     expect(screen.getByText('已投入 $100，明日起生效')).toBeInTheDocument();
     expect(useGameStore.getState().campaigns).toHaveLength(1);
   });
+
+  it('进行中的活动有「停止」按钮：点一下即从活动列表移除并提示不退款', () => {
+    useGameStore.setState({
+      campaigns: [{ id: 'cmp-1', type: 'ads', spend: 100, startedDay: 10, durationDays: 3, monthly: false }],
+    });
+    render(<MarketingPanel onClose={() => {}} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '停止' }));
+
+    expect(useGameStore.getState().campaigns).toHaveLength(0);
+    expect(screen.getByText(/已停止活动：已投费用不退/)).toBeInTheDocument();
+  });
 });

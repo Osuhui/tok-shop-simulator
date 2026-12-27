@@ -35,9 +35,9 @@ const FINANCING_KINDS: CashKind[] = ['loanIn', 'loanRepay', 'loanPenalty'];
 /** 税务代收代缴（过手负债，不计入经营利润） */
 const TAX_KINDS: CashKind[] = ['taxCollected', 'taxPaid'];
 
-/** 账本保留天数（仅用于调试与日报表，不参与长期统计） */
-const LEDGER_KEEP_DAYS = 3;
-const LEDGER_MAX_ENTRIES = 400;
+/** 账本保留天数：要能在财务面板回看近一个月流水，不再只留 3 天；条目数另设上限防存档膨胀 */
+export const LEDGER_KEEP_DAYS = 30;
+const LEDGER_MAX_ENTRIES = 800;
 
 export function round2(v: number): number {
   return Math.round(v * 100) / 100;

@@ -6,6 +6,7 @@ import { useCashToday } from '../../hooks/useCashToday';
 import { BANKRUPTCY_THRESHOLD, calculateDailyFixedCost } from '../../game/engine/formulas';
 import { getActiveRuleMults } from '../../game/engine/StoryDirector';
 import { summarizeReceivables } from '../../game/systems/Receivables';
+import { LEDGER_KEEP_DAYS } from '../../game/engine/cash';
 
 interface Props { onClose: () => void }
 
@@ -109,7 +110,7 @@ export const FinancePanel: React.FC<Props> = ({ onClose }) => {
 
       {/* 近期现金流水（已在 store 的 cashLedger 里，报表直接展示） */}
       {(() => {
-        const entries = (cashLedger ?? []).slice(-12).reverse();
+        const entries = (cashLedger ?? []).slice(-30).reverse();
         const KIND_TEXT: Record<string, string> = {
           orderRevenue: '订单回款', otherRevenue: '其他收入', refund: '退款', platformFee: '平台佣金',
           influencerCommission: '达人佣金', shipping: '运费', storage: '仓储', operating: '固定成本',
@@ -120,7 +121,7 @@ export const FinancePanel: React.FC<Props> = ({ onClose }) => {
         };
         return (
           <div className="bg-slate-800/50 rounded-lg p-4 mb-4">
-            <h4 className="text-sm text-slate-400 mb-2">🧾 近期流水（最近 12 笔，账本保留近 3 天）</h4>
+            <h4 className="text-sm text-slate-400 mb-2">🧾 近期流水（最近 30 笔，账本保留近 {LEDGER_KEEP_DAYS} 天）</h4>
             {entries.length === 0 ? (
               <p className="text-xs text-slate-500">暂无流水。</p>
             ) : (

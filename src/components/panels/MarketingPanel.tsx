@@ -24,6 +24,7 @@ export const MarketingPanel: React.FC<Props> = ({ onClose }) => {
   const certificates = useGameStore(s => s.certificates);
   const difficultyId = useGameStore(s => s.difficultyId);
   const startCampaign = useGameStore(s => s.startCampaign);
+  const cancelCampaign = useGameStore(s => s.cancelCampaign);
   const shopOpen = isShopOpen({ certificates, difficultyId });
   const [spend, setSpend] = useState<Record<string, number>>({ ads: 100, social: 50, seo: 200 });
   const [status, setStatus] = useState<{ ok: boolean; msg: string } | null>(null);
@@ -138,9 +139,21 @@ export const MarketingPanel: React.FC<Props> = ({ onClose }) => {
                     </p>
                   )}
                 </div>
-                <span className="text-xs text-cyan-400">
-                  {c.monthly ? '月度订阅中' : `剩 ${remaining} 天`}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-cyan-400">
+                    {c.monthly ? '月度订阅中' : `剩 ${remaining} 天`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const r = cancelCampaign(c.id);
+                      setStatus({ ok: r.success, msg: r.message });
+                    }}
+                    className="text-[11px] text-slate-400 underline underline-offset-2 hover:text-amber-300 cursor-pointer"
+                  >
+                    停止
+                  </button>
+                </div>
               </div>
             );
           })}

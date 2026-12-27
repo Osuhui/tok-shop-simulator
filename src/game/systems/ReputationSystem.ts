@@ -70,7 +70,14 @@ export function reputationProcessorFn(
     }
   }
 
-  if (newReviews.length === 0 && reputationDelta === 0) return state;
+  const newNegativeCount = newReviews.filter((r) => r.sentiment === 'negative').length;
+  // 声誉回暖通道：当天没有新差评且口碑低于 50 时，每天 +1（给差评/事件打残后的口碑一个回升路径）
+  const recovery =
+    newNegativeCount === 0 && state.player.reputation < REPUTATION_RECOVERY_CAP
+      ? REPUTATION_RECOVERY_PER_DAY
+      : 0;
+
+  if (newReviews.length === 0 && reputationDelta === 0 && recovery === 0) return state;
 
   // 复购：每条好评有概率带来一张新订单（仅从可售库存里产生，避免超卖）
   // 回复评价可以提升复购率
@@ -102,7 +109,7 @@ export function reputationProcessorFn(
     orders,
     player: {
       ...state.player,
-      reputation: Math.max(0, Math.min(100, state.player.reputation + reputationDelta)),
+      reputation: Math.max(0, Math.min(100, state.player.reputation + reputationDelta + recovery)),
     },
   };
 }
@@ -138,6 +145,10 @@ function minimalOrder(
     expectedPaymentDay: calculateExpectedPaymentDay(state, day),
   };
 }
+
+/** 声誉回暖：无新差评的日子每天 +1，直到回到 50 */
+export const REPUTATION_RECOVERY_CAP = 50;
+export const REPUTATION_RECOVERY_PER_DAY = 1;
 
 export const reputationProcessor: DayProcessor = (ctx) => ({
   ...ctx,

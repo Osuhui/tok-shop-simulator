@@ -79,6 +79,16 @@ export function getCampaignEstimation(
   };
 }
 
+/** 中途停止活动（广告/社媒/SEO 订阅均可）：已投费用不退，仅从下一日结起不再产生订单/扣费 */
+export function cancelCampaign(state: GameState, campaignId: string): { state: GameState; error?: string } {
+  const campaign = state.campaigns.find((c) => c.id === campaignId);
+  if (!campaign) return { state, error: '活动不存在' };
+  if (campaign.endedDay !== undefined) return { state, error: '活动已结束' };
+  return {
+    state: { ...state, campaigns: state.campaigns.filter((c) => c.id !== campaignId) },
+  };
+}
+
 let campaignSeq = 0;
 let mktOrderSeq = 0;
 

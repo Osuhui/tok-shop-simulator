@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createTestState, makeTestOrder } from '../testFixtures';
 import { getProduct } from '../data/products';
 import type { GameState } from '../types';
-import { getCampaignEstimation, marketingProcessor, startCampaign } from './MarketingSystem';
+import { cancelCampaign, getCampaignEstimation, marketingProcessor, startCampaign } from './MarketingSystem';
 import { runDay } from '../engine/DayProcessor';
 
 function stockedState(): GameState {
@@ -209,5 +209,32 @@ describe('MarketingSystem', () => {
 
     expect(ctx.newOrders).toHaveLength(0);
     expect(getCampaignEstimation({ inventory: closed.inventory, orders: [] }, 'ads', 300, false).estimatedOrders).toBe(0);
+  });
+});
+
+
+describe('取消营销活动', () => {
+  it('停止进行中的广告后，次日不再产生投放订单（已投费用不退）', () => {
+    const started = startCampaign(stockedState(), 'ads', 200, 10).state;
+    const id = started.campaigns[0].id;
+    const goldAfterStart = started.player.gold;
+
+    const { state: cancelled, error } = cancelCampaign(started, id);
+    expect(error).toBeUndefined();
+    expect(cancelled.campaigns).toHaveLength(0);
+    // 取消不退款
+    expect(cancelled.player.gold).toBe(goldAfterStart);
+
+    const next = processDay(cancelled, 11);
+    expect(next.orders.filter((order) => order.orderId.startsWith('MK-'))).toHaveLength(0);
+  });
+
+  it('取消不存在的活动或已结束活动返回错误', () => {
+    const started = startCampaign(stockedState(), 'ads', 100, 10).state;
+    expect(cancelCampaign(started, 'no-such-id').error).toBeTruthy();
+    let done = started;
+    for (let day = 11; day <= 15; day++) done = processDay(done, day);
+    expect(done.campaigns[0].endedDay).toBeDefined();
+    expect(cancelCampaign(done, done.campaigns[0].id).error).toBeTruthy();
   });
 });

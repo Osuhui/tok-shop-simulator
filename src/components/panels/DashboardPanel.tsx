@@ -247,6 +247,7 @@ export const DashboardPanel: React.FC<Props> = ({ onClose }) => {
                     <ul className="text-slate-400 list-disc list-inside space-y-0.5">
                       {pendingOrders > 0 && <li>立即去「物流」发出 {pendingOrders} 个待处理订单，避免逾期扣分</li>}
                       <li>去「客服」回复差评，提升声誉间接恢复健康</li>
+                      <li>当天没有新差评时，声誉每天自动回暖 1 分（最高回到 50）</li>
                       <li>避免接受高风险事件选项（如山寨商品、违规经营）</li>
                     </ul>
                     <p className="text-slate-400">无逾期订单时，健康分每天恢复 0.1。</p>

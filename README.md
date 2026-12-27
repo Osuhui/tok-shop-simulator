@@ -72,7 +72,7 @@ Data (game/data/)        ← 声明式内容：商品 / 达人 / 事件 / 证件
 
 ## 已知限制
 
-- 难度只做过无头标定（见[标定报告](docs/analysis/Balance_Calibration_2026-11-04.md)与 [Round 16 报告](docs/playtest/PLAYTEST_ROUND16_STORY_ARC_2026-12-27.md)）：hard 挂机 0%、主动 100%（每格 4 局固定种子），easy/normal 各策略均可通关（Round 18 升级改本等级新增口径后，passive/normal 为 100%@D167）；仍需真人数据复核；
+- 难度只做过无头标定（见[标定报告](docs/analysis/Balance_Calibration_2026-11-04.md)与 [Round 16 报告](docs/playtest/PLAYTEST_ROUND16_STORY_ARC_2026-12-27.md)）：hard 挂机 0%、主动 100%（每格 4 局固定种子），easy/normal 各策略均可通关（Round 19 加声誉回暖与 30 天账本后，passive/normal 为 100%@D171）；仍需真人数据复核；
 - 营销投放：广告每天 1 单、投放额每 +$100 该单件数 +1，社媒隔日生效，SEO 订阅让自然流量 +20%；低客单价商品投流 ROI 容易为负（面板有预估与 ROI 提示）；店铺未开业前不能投流；
 - Capacitor 只有配置，未生成 `android/`、`ios/` 原生工程；
 - 3D 场景为示意性办公室，不含经营可视化。
