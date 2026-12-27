@@ -9,7 +9,6 @@ export const EventDialog: React.FC = () => {
   const activeEvent = useGameStore(s => s.activeEvent);
   const resolveEvent = useGameStore(s => s.resolveEvent);
   const dismissEvent = useGameStore(s => s.dismissEvent);
-  const setGameSpeed = useGameStore(s => s.setGameSpeed);
   const state = useGameStore.getState();
 
   // 检查是否为剧情节点，获取变体文本（必须在早期 return 之前调用 hooks）
@@ -29,14 +28,12 @@ export const EventDialog: React.FC = () => {
   const required = isRequiredStoryNode(activeEvent.id) || Boolean(storyNode?.id.startsWith('open_'));
 
   const handleChoice = (choiceId: string) => {
+    // 不重置速度：事件期间 gamePhase='event' 本身就会暂停推进，结算后恢复玩家原来选的速度
     resolveEvent(choiceId);
-    // 恢复游戏速度到上手前（不再强制 1x）
-    setGameSpeed('1x');
   };
 
   const handleDismiss = () => {
     dismissEvent();
-    setGameSpeed('1x');
   };
 
   const typeEmoji = activeEvent.type === 'risk' ? '🔴' : activeEvent.type === 'opportunity' ? '🟢' : '🔵';
