@@ -310,8 +310,9 @@ function simulate(
   trace = false,
   probe = false,
   pacing = false,
+  region: RegionId = REGION,
 ): SimResult {
-  useGameStore.getState().initNewGame({ identityId, difficultyId, region: REGION });
+  useGameStore.getState().initNewGame({ identityId, difficultyId, region });
   let state: GameState = useGameStore.getState();
   let events = 0;
   let activeChainId = state.activeChainId;
@@ -807,5 +808,40 @@ describe('playtest simulation', () => {
     expect(raw.length).toBe(15);
     expect(raw[0]).toMatch(/^D2 /);
     expect(raw[raw.length - 1]).toMatch(/^D16 /);
+  });
+
+  it('区域与身份标定：SEA 新手局 / US 大市场 / 其他身份均可达', () => {
+    const configs: [IdentityId, DifficultyId, Strategy, RegionId, number][] = [
+      ['entrepreneur', 'easy', 'passive', 'SEA', 4],
+      ['entrepreneur', 'easy', 'active', 'SEA', 4],
+      ['entrepreneur', 'normal', 'active', 'SEA', 4],
+      ['student', 'easy', 'active', 'SEA', 3],
+      ['veteran', 'easy', 'active', 'SEA', 3],
+      ['entrepreneur', 'normal', 'active', 'US', 4],
+      ['entrepreneur', 'hard', 'active', 'US', 4],
+      ['veteran', 'normal', 'active', 'US', 3],
+      ['veteran', 'normal', 'active', 'UK', 4],
+      ['student', 'normal', 'active', 'UK', 4],
+    ];
+    const lines: string[] = ['=== 区域/身份抽样标定（固定种子，含目标期限）==='];
+    for (const [identity, diff, strategy, region, trials] of configs) {
+      const rs = Array.from({ length: trials }, (_, trial) => {
+        vi.mocked(Math.random).mockImplementation(mulberry32(SIM_RANDOM_SEED + 7919 * trial));
+        return simulate(identity, diff, strategy, false, false, false, region);
+      });
+      const wins = rs.filter((r) => r.reason === 'victory');
+      const days = wins.map((r) => r.day).sort((a, b) => a - b);
+      const median = days.length ? days[Math.floor(days.length / 2)] : null;
+      lines.push(
+        `${identity}/${diff}/${strategy}/${region}: ${wins.length}/${trials}` +
+          `${median !== null ? ` @D${median}` : ''} | ` +
+          rs.map((r) => `${r.reason}@D${r.day} Lv${r.level} $${Math.round(r.netWorth)}`).join(' ; '),
+      );
+      // 区域/身份抽样只守可达性：抽样组合在理性活跃策略下都应通关（≥75%）
+      expect(wins.length / trials, `${identity}/${diff}/${strategy}/${region}`).toBeGreaterThanOrEqual(0.75);
+    }
+    writeArtifact('region_calibration.txt', lines.join('\n') + '\n');
+    console.log(lines.join('\n'));
+    expect(lines.length).toBe(configs.length + 1);
   });
 });

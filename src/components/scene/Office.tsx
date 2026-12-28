@@ -10,7 +10,11 @@ export const Office: React.FC = () => {
   const setActivePanel = useGameStore(s => s.setActivePanel);
   const activePanel = useGameStore(s => s.activePanel);
   const orders = useGameStore(s => s.orders);
+  const inventory = useGameStore(s => s.inventory);
   const pendingCount = orders.filter(o => o.status === 'pending').length;
+  // 货架可视化：每 40 件在仓库存 1 个箱子（最多 8 箱），点货架进上架面板
+  const stockQty = inventory.reduce((sum, item) => sum + item.quantity + item.inboundQuantity, 0);
+  const shelfBoxCount = Math.min(Math.ceil(stockQty / 40), 8);
 
   const handleClick = (panelId: string) => (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
@@ -72,8 +76,8 @@ export const Office: React.FC = () => {
         </mesh>
       </group>
 
-      {/* ===== 打包台 ===== */}
-      <group position={[3, 0, -1]}>
+      {/* ===== 打包台（整台可点进物流；包裹会逐个堆叠） ===== */}
+      <group position={[3, 0, -1]} onClick={handleClick('logistics')}>
         <mesh position={[0, 0.9, 0]} castShadow>
           <boxGeometry args={[2.5, 0.1, 1.5]} />
           <meshStandardMaterial color="#4a3728" roughness={0.7} />
@@ -105,8 +109,8 @@ export const Office: React.FC = () => {
         ))}
       </group>
 
-      {/* ===== 货架 ===== */}
-      <group position={[3, 0, 3]}>
+      {/* ===== 货架（点击进入上架；箱子数量反映在仓库存） ===== */}
+      <group position={[3, 0, 3]} onClick={handleClick('listing')}>
         {[0, 1.2, 2.4].map((y, i) => (
           // 货架层高固定，索引即身份
           // oxlint-disable-next-line react/no-array-index-key
@@ -122,10 +126,27 @@ export const Office: React.FC = () => {
             <meshStandardMaterial color="#3a3a3a" metalness={0.7} roughness={0.3} />
           </mesh>
         ))}
+        {/* 库存箱：每 40 件 1 箱，最多 8 箱 */}
+        {Array.from({ length: shelfBoxCount }).map((_, i) => {
+          const level = Math.floor(i / 3);
+          const slot = i % 3;
+          return (
+            <mesh
+              // 库存箱按数量同构生成，索引即身份
+              // oxlint-disable-next-line react/no-array-index-key
+              key={`stock-${i}`}
+              position={[-0.6 + slot * 0.6, 0.5 + level * 1.2 + 0.16, 0]}
+              castShadow
+            >
+              <boxGeometry args={[0.42, 0.28, 0.5]} />
+              <meshStandardMaterial color={['#60a5fa', '#34d399', '#fbbf24', '#f472b6'][i % 4]} roughness={0.7} />
+            </mesh>
+          );
+        })}
       </group>
 
-      {/* ===== 白板 ===== */}
-      <group position={[-5, 1.5, -3]}>
+      {/* ===== 白板（点击打开流程地图） ===== */}
+      <group position={[-5, 1.5, -3]} onClick={handleClick('flow')}>
         <mesh position={[0, 0, 0]} castShadow>
           <boxGeometry args={[1.8, 1.2, 0.05]} />
           <meshStandardMaterial color="#f8f8f8" roughness={0.2} />

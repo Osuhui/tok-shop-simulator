@@ -44,7 +44,6 @@ import { Modal } from '../ui/Modal';
 import { ClickableCard } from '../ui/ClickableCard';
 import { OnboardingModal } from './OnboardingModal';
 import { SandboxDisclaimer } from './SandboxDisclaimer';
-import { AnimatePresence } from 'framer-motion';
 import { EventDialog } from '../panels/EventDialog';
 import { FxLayer } from '../fx/FxLayer';
 import { storage } from '../../utils/storage';
@@ -158,16 +157,15 @@ export const GameScreen: React.FC = () => {
       <FxLayer />
       <NowDoBanner />
 
-      {/* 面板层 */}
-      <AnimatePresence>
-        {activePanel && (
-          <div className="absolute inset-0 z-30 flex items-start justify-center pb-28 pt-16 pointer-events-none">
-            <div className="pointer-events-auto mx-4 max-h-full w-full max-w-4xl overflow-y-auto pb-2">
-              {renderPanel()}
-            </div>
+      {/* 面板层：不用 AnimatePresence 包普通 div——Panel 的 exit 会在嵌套层卡住，
+          导致面板已透明但残留在 DOM 里继续拦截整块区域的点击 */}
+      {activePanel && (
+        <div className="absolute inset-0 z-30 flex items-start justify-center pb-28 pt-16 pointer-events-none">
+          <div className="pointer-events-auto mx-4 max-h-full w-full max-w-4xl overflow-y-auto pb-2">
+            {renderPanel()}
           </div>
-        )}
-      </AnimatePresence>
+        </div>
+      )}
 
       {/* 通知模态 */}
       <Modal isOpen={showNotifications} onClose={toggleNotifications} title="通知中心" maxWidth="max-w-md">
