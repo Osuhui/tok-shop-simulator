@@ -3,6 +3,7 @@ import { InfoRow } from './widgets';
 import type { RegionConfig } from '../../../game/types';
 import { DICTIONARY } from '../../../game/data/glossary';
 import { BENCHMARK_FLAGS } from '../../../game/data/benchmarkFlags';
+import { getRegionChapter } from '../../../game/data/regionChapters';
 
 /** 参数对照内联标记：把"是否简化"挂在数字旁边（P0-4）；点开看完整对照 */
 const BenchmarkMark: React.FC<{ keyName: string; onOpen?: () => void }> = ({ keyName, onOpen }) => {
@@ -26,9 +27,15 @@ const BenchmarkMark: React.FC<{ keyName: string; onOpen?: () => void }> = ({ key
 export const RegionCard: React.FC<{ region: RegionConfig; onOpenBenchmark?: () => void }> = ({
   region,
   onOpenBenchmark,
-}) => (
+}) => {
+  const chapter = getRegionChapter(region.id);
+  return (
   <div className="glass-panel">
     <h4 className="text-sm font-bold text-slate-400 mb-3">📌 {region.nameCN} · 市场概况</h4>
+    <div className="mb-3 rounded-lg border border-cyan-300/15 bg-cyan-300/[0.05] px-3 py-2">
+      <p className="text-[11px] font-bold text-cyan-300">{chapter.title}</p>
+      <p className="mt-0.5 text-[11px] leading-relaxed text-slate-400">{chapter.lesson}</p>
+    </div>
     <div className="grid grid-cols-2 gap-3 text-sm">
       <InfoRow label="合规难度" value={'⭐'.repeat(region.complianceDifficulty)} />
       <InfoRow label="客单价" value={`$${region.customerPriceRange[0]} – $${region.customerPriceRange[1]}`} />
@@ -56,7 +63,8 @@ export const RegionCard: React.FC<{ region: RegionConfig; onOpenBenchmark?: () =
       </div>
     </div>
   </div>
-);
+  );
+};
 
 /** 参数对照入口卡（P0-4）：让玩家随时能看到"游戏值 vs 真实区间" */
 export const BenchmarkCard: React.FC<{ onOpen: () => void }> = ({ onOpen }) => (

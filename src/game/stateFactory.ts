@@ -18,7 +18,7 @@ import type {
 import { INITIAL_PLAYER_STATE, createInitialRelations } from './types';
 import { IDENTITIES } from './data/identities';
 import { DIFFICULTIES } from './data/difficulties';
-import { GOALS } from './data/goals';
+import { getGoalForConfig } from './data/goals';
 import { OPENING_CHAIN_ID } from './data/storyChains';
 import { CERT_DEFINITION_MAP } from './data/certificates';
 import { seasonForDay } from './data/seasonConfig';
@@ -46,7 +46,7 @@ export function generateInitialState(opts: NewGameOptions = {}): GameState {
   const identity = IDENTITIES[identityId];
   const difficulty = DIFFICULTIES[difficultyId];
   const region = opts.region ?? INITIAL_PLAYER_STATE.currentRegion;
-  const goal = GOALS[difficultyId];
+  const goal = getGoalForConfig(difficultyId, region);
 
   const player = {
     ...INITIAL_PLAYER_STATE,

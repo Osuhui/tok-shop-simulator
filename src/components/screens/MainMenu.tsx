@@ -3,7 +3,8 @@ import { useGameStore } from '../../stores/gameStore';
 import { SaveSystem } from '../../game/systems/SaveSystem';
 import { Button } from '../ui/Button';
 import { IDENTITIES } from '../../game/data/identities';
-import { GOALS } from '../../game/data/goals';
+import { getGoalForConfig } from '../../game/data/goals';
+import { getRegionChapter } from '../../game/data/regionChapters';
 import type { IdentityId, DifficultyId, RegionId } from '../../game/types';
 
 const IDENTITY_CARDS: Record<string, { icon: string; color: string; tags: string[] }> = {
@@ -19,9 +20,9 @@ const DIFFICULTY_OPTS: { id: DifficultyId; label: string; desc: string; icon: st
 ];
 
 const REGION_OPTS: { id: RegionId; name: string; desc: string; icon: string }[] = [
-  { id: 'SEA', name: '东南亚', desc: 'GST 免税 · 低客单价', icon: '🌏' },
-  { id: 'UK', name: '英国', desc: 'VAT 20% · 合规必修课', icon: '🇬🇧' },
-  { id: 'US', name: '美国', desc: '高客单价 · 大市场', icon: '🇺🇸' },
+  { id: 'SEA', name: '东南亚', desc: '第一章 · 低价市场：学会选品与定价（GST 免税）', icon: '🌏' },
+  { id: 'UK', name: '英国', desc: '第二章 · 合规市场：把税费与退货算进利润（VAT 20%）', icon: '🇬🇧' },
+  { id: 'US', name: '美国', desc: '第三章 · 大市场：盯紧现金流与规模（佣金 12% · 回款 10 天）', icon: '🇺🇸' },
 ];
 
 // 背景动画粒子
@@ -80,7 +81,8 @@ export const MainMenu: React.FC = () => {
     if (!ok) alert('存档加载失败');
   }, [loadGame]);
 
-  const goal = GOALS[selDifficulty];
+  const goal = getGoalForConfig(selDifficulty, selRegion);
+  const chapter = getRegionChapter(selRegion);
 
   // ===== 设置页 =====
   if (step === 'setup') {
@@ -108,8 +110,12 @@ export const MainMenu: React.FC = () => {
                   <li>• 商品默认按「可盈利建议价」上架，首单不先亏</li>
                   <li>• 只展示当前需要的功能，其余随主线逐步解锁</li>
                 </ul>
-                <div className="mt-4 rounded-lg bg-black/20 px-3 py-2 text-xs text-emerald-300">
-                  🏁 {GOALS.easy.label}
+                <div className="mt-3 rounded-lg bg-black/20 px-3 py-2 text-[11px] leading-relaxed text-slate-400">
+                  {chapter.title}
+                  <p className="mt-0.5 text-slate-300">{chapter.lesson}</p>
+                </div>
+                <div className="mt-3 rounded-lg bg-black/20 px-3 py-2 text-xs text-emerald-300">
+                  🏁 {goal.label}
                 </div>
               </div>
               <Button variant="primary" size="lg" className="w-full" onClick={handleStart}>
@@ -198,9 +204,20 @@ export const MainMenu: React.FC = () => {
           </div>
 
           {/* 目标预览 */}
-          <div className="glass-panel mb-4 bg-gradient-to-r from-emerald-500/5 to-purple-500/5">
+          <div className="glass-panel mb-3 bg-gradient-to-r from-emerald-500/5 to-purple-500/5">
             <p className="text-xs text-slate-500 mb-1">🏁 本局目标</p>
             <p className="text-sm text-emerald-300 font-medium">{goal.label}</p>
+          </div>
+
+          {/* 区域章节：三个站点 = 三个经营课题 */}
+          <div className="glass-panel mb-4">
+            <p className="text-xs font-bold tracking-wide text-cyan-300">{chapter.title}</p>
+            <p className="mt-0.5 text-xs leading-relaxed text-slate-300">{chapter.lesson}</p>
+            <ul className="mt-2 space-y-1 text-[11px] text-slate-500">
+              {chapter.tips.map((tip) => (
+                <li key={tip}>• {tip}</li>
+              ))}
+            </ul>
           </div>
           <Button variant="primary" size="lg" className="w-full" onClick={handleStart}>
             🚀 进入游戏

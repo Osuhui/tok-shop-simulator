@@ -23,6 +23,7 @@ import { shippingMultiplier } from './CarriersSystem';
 import { summarizeLedger } from '../engine/cash';
 import { summarizeReceivables } from './Receivables';
 import { summarizeKeyChoices } from '../data/storyChoiceLabels';
+import { buildEndingEpilogue, type EndingEpilogue } from '../data/endings';
 
 export type EndReason = 'bankrupt' | 'healthZero' | 'deadline' | 'victory' | 'preview';
 
@@ -60,6 +61,8 @@ export interface EndReport {
   attributions: Attribution[];
   /** 一条规则都没触发 */
   noIssueFound: boolean;
+  /** 身份 × 区域章节的专属结局（中途预览不给） */
+  epilogue?: EndingEpilogue;
 }
 
 /** 归因所需的派生指标 */
@@ -552,5 +555,6 @@ export function buildEndReport(state: GameState, reason?: EndReason): EndReport 
     ],
     attributions,
     noIssueFound: attributions.length === 0,
+    epilogue: buildEndingEpilogue(state, resolvedReason, rating.grade),
   };
 }

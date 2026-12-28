@@ -10,7 +10,7 @@ import { get as idbGet, set as idbSet, del as idbDel, keys as idbKeys } from 'id
 import { createInitialAchievements } from './AchievementSystem';
 import { createInitialMetricsHistory } from './MetricsSystem';
 import { createInitialTax } from './TaxSystem';
-import { GOALS } from '../data/goals';
+import { getGoalForConfig } from '../data/goals';
 import { getProduct } from '../data/products';
 import { getTaxRule } from '../data/taxRules';
 import { isValidSellingPrice } from '../engine/formulas';
@@ -113,7 +113,7 @@ export function migrateState(raw: GameState): GameState {
     // 账本类字段是 2.1.0 新增：老档没有历史流水，从 0 起算（后续变动照常记账）
     cashLedger: Array.isArray(raw.cashLedger) ? raw.cashLedger : [],
     cashTotal: typeof raw.cashTotal === 'number' ? raw.cashTotal : 0,
-    goal: raw.goal ?? (raw.difficultyId ? GOALS[raw.difficultyId] : undefined),
+    goal: raw.goal ?? (raw.difficultyId ? getGoalForConfig(raw.difficultyId, raw.player?.currentRegion) : undefined),
     netWorthHistory: raw.netWorthHistory ?? [],
     onboardingRewardClaimed: raw.onboardingRewardClaimed ?? false,
     lastInventoryWarning: raw.lastInventoryWarning ?? 0,

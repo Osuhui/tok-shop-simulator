@@ -356,6 +356,21 @@ describe('Store 调价边界', () => {
     expect(useGameStore.getState().inventory[0].sellingPrice).toBe(range.max);
   });
 
+  it('day processor 写入的通知不会被当日推进覆盖（剧情回访能进通知中心）', () => {
+    const base = useGameStore.getState();
+    useGameStore.setState({
+      ...createTestState({
+        player: { ...base.player, day: 4, gold: 5000 },
+        storyLog: [{ day: 1, nodeId: 'act1_first_crisis', choiceId: 'accept_fine', act: 1, snapshot: { netWorth: 5000, reputation: 50, gold: 5000 } }],
+      }),
+      gamePhase: 'playing',
+    });
+    useGameStore.getState().skipToNextDay();
+    const notifications = useGameStore.getState().notifications;
+    expect(notifications.some((item) => item.title === '回访 · 第一次危机')).toBe(true);
+    startGame(); // 推进可能弹出新事件，给后续用例恢复干净的 playing 状态
+  });
+
   it('现金不足时不能申报缴税：不会把金币扣成负数', () => {
     const base = useGameStore.getState();
     useGameStore.setState({

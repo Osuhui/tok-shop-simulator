@@ -152,6 +152,16 @@ export const StageReport: React.FC<StageReportProps> = ({ state, onContinue, onR
               ))}
             </div>
 
+            {report.epilogue && (
+              <div className="mb-3 rounded-xl border border-purple-300/20 bg-purple-300/[0.06] p-3">
+                <p className="text-[11px] font-bold tracking-wide text-purple-200">
+                  🎬 {report.epilogue.identityTitle} × {report.epilogue.regionTitle}
+                </p>
+                <p className="mt-1 text-xs leading-relaxed text-slate-300">{report.epilogue.identityLine}</p>
+                <p className="mt-1.5 text-xs leading-relaxed text-slate-400">{report.epilogue.regionLine}</p>
+              </div>
+            )}
+
             {report.noIssueFound ? (
               <p className="text-sm text-emerald-300">
                 ✅ 没有触发任何问题规则：这一局的账本和运营指标都在健康区间。

@@ -1091,6 +1091,16 @@ function advanceOneDay(
     netWorthHistory: history,
     metricsHistory: dailyMetrics.metricsHistory,
   };
+  // day processor 可能通过 appendNotification 写入通知（剧情回访、补贴到账等），
+  // 它们只在 ctx.state.notifications 里、没有走 store.addNotification；这里补回 store，
+  // 否则紧接着的 `notifications: get().notifications` 会把它们整批覆盖掉。
+  const liveNotifications = get().notifications;
+  const processorOnly = ctx.state.notifications.filter(
+    (item) => !liveNotifications.some((live) => live.id === item.id),
+  );
+  if (processorOnly.length > 0) {
+    set({ notifications: [...processorOnly, ...liveNotifications] });
+  }
   const previousDayShipping = ledgerForDay(ctx.state, day - 1)
     .filter((entry) => entry.kind === 'shipping');
   if (previousDayShipping.length > 0) {

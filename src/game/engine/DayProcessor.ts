@@ -26,6 +26,7 @@ import { achievementProcessor } from '../systems/AchievementSystem';
 import { cleanupExpiredInsights } from '../systems/MarketResearchSystem';
 import { claimOnboardingReward } from '../systems/OnboardingSystem';
 import { storyEffectProcessor } from '../systems/StoryEffectSystem';
+import { storyFollowUpProcessor } from '../systems/StoryFollowUpSystem';
 import { addCash, ledgerForDay, summarizeLedger, operatingRevenue, round2 } from './cash';
 import { cleanupExpiredRules, updatePreview } from './StoryDirector';
 
@@ -221,6 +222,7 @@ export const DAY_PROCESSORS: DayProcessor[] = [
   onboardingRewardProcessor,
   storyDirectorProcessor,
   storyEffectProcessor,    // 剧情延后效果（如 D30 补贴审批）
+  storyFollowUpProcessor,  // 剧情选择 3~5 天后回访（只读账本，不改数值）
   sourcingProcessor,       // 季节 / 热门品类切换
   achievementProcessor,    // 成就检测（纯观测）
   insightCleanupProcessor, // 选品研究洞察/增益过期清理

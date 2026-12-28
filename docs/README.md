@@ -11,7 +11,7 @@
 |---|---|
 | 项目现在什么水平、还差什么 | [项目分析报告（DeepSeek 第三方基线，2026-11-28）](analysis/TokShop_Analysis_2026-11-28.md) |
 | 下一步做什么 | [改进方案 v2（四视角）](plans/Improvement_Plan_v2_2026-11-06.md) |
-| 最近一次试玩发现了什么 | [Round 26 P0 首局剪枝](playtest/PLAYTEST_ROUND26_P0_ONBOARDING_2026-12-28.md) |
+| 最近一次试玩发现了什么 | [Round 27 P1 故事回访 / 区域章节 / 身份结局](playtest/PLAYTEST_ROUND27_P1_STORY_CHAPTERS_2026-12-28.md) |
 
 ---
 
@@ -61,6 +61,7 @@
 | [Round 24：东南亚 COD / 选品价签 / 单位经济卡口径](playtest/PLAYTEST_ROUND24_SEA_COD_PRICE_2026-12-27.md) | 2026-12-27 | 单位经济补 COD 拒收与保本价；选品页当地建议价+低于保本价警告；采购总价对齐折扣；384 测试 |
 | [Round 25：东南亚最低运费，让新手低价品能赚](playtest/PLAYTEST_ROUND25_SEA_MIN_SHIPPING_2026-12-27.md) | 2026-12-27 | SEA 最低运费 $2，低价品按建议价可赚；Balance_Table 增最低运费列；385 测试 |
 | [Round 26：P0 首局剪枝](playtest/PLAYTEST_ROUND26_P0_ONBOARDING_2026-12-28.md) | 2026-12-28 | 推荐新手局（SEA·创业者·轻松）+ 可盈利建议价 + 新手 7 步主线 + 通知降噪；387 测试 + 17 项模拟；难度标定不变 |
+| [Round 27：P1 故事回访 / 区域章节 / 身份结局](playtest/PLAYTEST_ROUND27_P1_STORY_CHAPTERS_2026-12-28.md) | 2026-12-28 | 剧情选择 3~5 天后回访 + 修复 processor 通知覆盖 + 三地区变三章节/独立目标 + 身份×区域专属结局；398 测试 + 17 项模拟 |
 
 > ⚠️ 全部试玩为 **AI 自评**，无真人样本；不同轮次配置不同，数字不可横比。
 
