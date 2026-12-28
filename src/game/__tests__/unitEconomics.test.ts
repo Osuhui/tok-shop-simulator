@@ -20,6 +20,8 @@ import {
 import { getProduct } from '../data/products';
 import { getRegionConfig } from '../data/regions';
 import { calculatePriceDemandMultiplier, calculateRefundRate, calculateSellPrice } from '../engine/formulas';
+import { generateInitialState } from '../stateFactory';
+import { suggestProfitableSellingPrice } from '../systems/UnitEconomics';
 
 const product = getProduct('prod_stanup_cup')!;
 const uk = getRegionConfig('UK');
@@ -209,6 +211,36 @@ describe('UnitEconomics 单位经济卡', () => {
     // 非 COD 市场（英国）不出现这条成本
     const ukResult = computeUnitEconomics({ product, region: uk, sellingPrice: 30 });
     expect(ukResult.lines.some((l) => l.key === 'codReject')).toBe(false);
+  });
+
+  it('新手建议价：东南亚便宜品可盈利、贵货不硬推；开局初始库存按可盈利价上架', () => {
+    const sea = getRegionConfig('SEA');
+    for (const id of ['prod_stanup_cup', 'prod_novelty_snacks', 'prod_resistance_bands']) {
+      const p = getProduct(id)!;
+      const s = suggestProfitableSellingPrice(p, 'SEA', 5);
+      expect(s.viable, id).toBe(true);
+      expect(s.price, id).toBeGreaterThanOrEqual(s.breakEvenPrice);
+      const econ = computeUnitEconomics({ product: p, region: sea, sellingPrice: s.price });
+      expect(econ.settledGrossProfit, id).toBeGreaterThan(0);
+    }
+    const phone = getProduct('prod_dysoon')!;
+    const phoneSuggestion = suggestProfitableSellingPrice(phone, 'SEA', 5);
+    expect(phoneSuggestion.viable).toBe(false);
+    expect(phoneSuggestion.price).toBe(calculateSellPrice(phone, 'SEA', 5));
+    expect(phoneSuggestion.price).toBeLessThan(phoneSuggestion.breakEvenPrice);
+
+    const initial = generateInitialState({ identityId: 'entrepreneur', difficultyId: 'easy', region: 'SEA' });
+    for (const item of initial.inventory) {
+      expect(item.sellingPrice, item.productId).toBeDefined();
+      const product = getProduct(item.productId)!;
+      const econ = computeUnitEconomics({
+        product,
+        region: sea,
+        sellingPrice: item.sellingPrice!,
+        unitCost: item.unitCost,
+      });
+      expect(econ.settledGrossProfit, `${item.productId} @ ${item.sellingPrice}`).toBeGreaterThan(0);
+    }
   });
 
   it('SEA 尾程运费最低 $2：当地建议价下，便宜品能赚钱、贵重品仍被标亏', () => {

@@ -4,6 +4,7 @@ import { ProgressBar } from '../ui/ProgressBar';
 import { useGameStore } from '../../stores/gameStore';
 import {
   deriveFlow,
+  deriveStarterFlow,
   FLOW_STAGE_LABEL,
   type FlowStage,
   type FlowStepProgress,
@@ -29,22 +30,23 @@ export const FlowMapPanel: React.FC<Props> = ({ onClose }) => {
   const storyFlags = useGameStore((s) => s.storyFlags);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
 
-  const summary = useMemo(
-    () =>
-      deriveFlow({
-        player,
-        certificates,
-        inventory,
-        orders,
-        tax,
-        reviews,
-        difficultyId,
-        mainCategory,
-        workflowFlags,
-        storyFlags,
-      }),
+  const flowInput = useMemo(
+    () => ({
+      player,
+      certificates,
+      inventory,
+      orders,
+      tax,
+      reviews,
+      difficultyId,
+      mainCategory,
+      workflowFlags,
+      storyFlags,
+    }),
     [player, certificates, inventory, orders, tax, reviews, difficultyId, mainCategory, workflowFlags, storyFlags],
   );
+  const summary = useMemo(() => deriveFlow(flowInput), [flowInput]);
+  const starter = useMemo(() => deriveStarterFlow(flowInput), [flowInput]);
 
   // 默认展开"下一步该做的"那一步：打开面板就能看到现在该干什么
   const [expanded, setExpanded] = useState<string | null>(summary.next?.step.id ?? null);
@@ -70,6 +72,27 @@ export const FlowMapPanel: React.FC<Props> = ({ onClose }) => {
 
   return (
     <Panel title="🧭 开店流程地图（14 步）" onClose={onClose}>
+      {/* 新手先看 7 步主线，想深挖再看下面完整 14 步 */}
+      <div className="mb-4 rounded-xl border border-purple-500/25 bg-purple-500/[0.06] p-3">
+        <div className="mb-2 flex items-center justify-between">
+          <p className="text-xs font-bold text-purple-200">新手 7 步主线</p>
+          <span className="font-mono text-[11px] text-slate-500">{starter.done}/{starter.total}</span>
+        </div>
+        <div className="grid gap-1.5 sm:grid-cols-2">
+          {starter.steps.map((s) => (
+            <div
+              key={s.def.id}
+              className={`flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[11px] ${
+                s.active ? 'bg-purple-500/15 text-purple-100' : 'text-slate-400'
+              }`}
+            >
+              <span>{s.done ? '✅' : s.active ? '▶️' : '○'}</span>
+              <span className="font-medium">{s.def.index}. {s.def.title}</span>
+              <span className="ml-auto text-[10px] text-slate-500">{s.def.desc}</span>
+            </div>
+          ))}
+        </div>
+      </div>
       <div className="mb-4">
         <ProgressBar
           value={summary.done}

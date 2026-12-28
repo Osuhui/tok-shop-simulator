@@ -4,6 +4,9 @@ import { Button } from '../ui/Button';
 import { useGameStore } from '../../stores/gameStore';
 import { DURATION, MIN_SPEND, getCampaignEstimation } from '../../game/systems/MarketingSystem';
 import { isShopOpen } from '../../game/systems/OpeningSystem';
+import { getProduct } from '../../game/data/products';
+import { getRegionConfig } from '../../game/data/regions';
+import { computeUnitEconomics } from '../../game/systems/UnitEconomics';
 import { formatGold } from '../../utils/format';
 import type { CampaignType } from '../../game/types';
 
@@ -38,6 +41,25 @@ export const MarketingPanel: React.FC<Props> = ({ onClose }) => {
   const getEstimation = (type: CampaignType) => {
     return getCampaignEstimation({ inventory, orders }, type, spend[type] ?? MIN_SPEND[type], shopOpen);
   };
+
+  // 投流不是看成交额，而是看「每件赚多少」：按第一个会被消耗的在售 SKU 估算单件贡献
+  const region = getRegionConfig(player.currentRegion);
+  const firstListed = inventory.find((it) => {
+    const product = getProduct(it.productId);
+    return (it.isListed ?? false) && product && (it.quantity ?? 0) > 0;
+  });
+  const firstProduct = firstListed ? getProduct(firstListed.productId) : undefined;
+  const firstPrice = firstListed
+    ? (firstListed.sellingPrice ?? firstProduct?.basePrice ?? 0)
+    : 0;
+  const firstUnitProfit = firstListed && firstProduct
+    ? computeUnitEconomics({
+        product: firstProduct,
+        region,
+        sellingPrice: firstPrice,
+        unitCost: firstListed.unitCost,
+      }).settledGrossProfit
+    : 0;
 
   const ongoingCampaigns = campaigns.filter(c =>
     c.monthly || (c.endedDay === undefined && player.day <= c.startedDay + c.durationDays)
@@ -82,12 +104,21 @@ export const MarketingPanel: React.FC<Props> = ({ onClose }) => {
                   <div className="text-[10px] text-slate-500">预计下单额</div>
                 </div>
                 <div className="text-center">
-                  <div className={`text-sm font-bold ${est.roi >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                  <div className={`text-sm font-bold ${est.roi >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
                     {est.roi >= 0 ? '+' : ''}{Math.round(est.roi * 100)}%
                   </div>
-                  <div className="text-[10px] text-slate-500">投入产出比</div>
+                  <div className="text-[10px] text-slate-500">下单额 / 投放</div>
                 </div>
               </div>
+            )}
+
+            {type !== 'seo' && (
+              <p className={`mb-3 text-[11px] ${est.estimatedUnits * firstUnitProfit - (spend[type] ?? 0) >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
+                扣掉货与履约：单件约 {firstUnitProfit >= 0 ? '赚' : '亏'} ${Math.abs(firstUnitProfit).toFixed(2)}
+                （{(firstListed && firstProduct?.name) || '当前在售商品'} 按 ${firstPrice.toFixed(2)} 卖），
+                这批预估单约 {est.estimatedUnits * firstUnitProfit - (spend[type] ?? 0) >= 0 ? '净赚' : '净亏'}
+                ${Math.abs(est.estimatedUnits * firstUnitProfit - (spend[type] ?? 0)).toFixed(2)}
+              </p>
             )}
 
             <div className="flex items-center gap-2">

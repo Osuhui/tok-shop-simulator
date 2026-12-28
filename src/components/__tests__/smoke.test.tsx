@@ -42,7 +42,7 @@ describe('App 冒烟', () => {
     render(<App />);
 
     expect(await screen.findByText(/主线任务/)).toBeTruthy();
-    fireEvent.click(screen.getByText(/查看 14 步路线/));
+    fireEvent.click(screen.getByText(/查看 7 步新手路线/));
 
     expect(await screen.findByText(/流程完成度/)).toBeTruthy();
   });

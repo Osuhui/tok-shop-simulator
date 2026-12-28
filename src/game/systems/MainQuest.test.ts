@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createTestState } from '../testFixtures';
-import { deriveFlow } from './FlowMap';
+import { deriveFlow, deriveStarterFlow } from './FlowMap';
 import { deriveMainQuest } from './MainQuest';
 
 describe('deriveMainQuest', () => {
@@ -13,7 +13,10 @@ describe('deriveMainQuest', () => {
     expect(quest.objective).toBe(flow.next?.step.title);
     expect(quest.panel).toBe(flow.next?.step.panel);
     expect(quest.reward).toContain('推进后');
-    expect(quest.progress).toEqual({ done: flow.done, total: flow.total });
+    // 主线卡按 7 步新手关卡显示进度（详细 14 步仍在流程地图里）
+    const starter = deriveStarterFlow(state);
+    expect(starter.total).toBe(7);
+    expect(quest.progress).toEqual({ done: starter.done, total: starter.total });
   });
 
   it('把最近一次剧情选择带回主线卡', () => {

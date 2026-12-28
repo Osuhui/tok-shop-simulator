@@ -64,7 +64,7 @@ export const MainQuestCard: React.FC<Props> = ({ quest, onContinue, onOpenMap })
           onClick={onOpenMap}
           className="rounded-xl border border-white/10 px-4 py-2.5 text-xs font-medium text-slate-400 cursor-pointer transition-colors hover:bg-white/[0.04] hover:text-slate-200"
         >
-          查看 14 步路线
+          查看 7 步新手路线
         </button>
       </div>
     </section>

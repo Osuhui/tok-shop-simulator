@@ -64,7 +64,8 @@ export function getCampaignEstimation(
     if (!candidate) break;
     const qty = reserveStock(stock, candidate.productId, candidate.warehouseType, perOrder);
     if (qty <= 0) continue;
-    const price = getProduct(candidate.productId)?.basePrice ?? 10;
+    const product = getProduct(candidate.productId);
+    const price = candidate.sellingPrice ?? product?.basePrice ?? 10;
     estimatedOrders += 1;
     estimatedUnits += qty;
     estimatedRevenue = round2(estimatedRevenue + price * qty);
@@ -138,7 +139,8 @@ function makeCampaignOrder(
   );
   if (!inv) return null;
   const product = getProduct(inv.productId);
-  const price = product ? product.basePrice : 10;
+  // 与自然订单同口径：优先使用商品当前上架售价（含新手建议价）；旧存档缺失时才退回基准价
+  const price = inv.sellingPrice ?? product?.basePrice ?? 10;
 
   // 订单数量与投放金额挂钩：基础 1 单 + 每 $100 投放增加 1 单
   const baseOrders = 1;

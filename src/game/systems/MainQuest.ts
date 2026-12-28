@@ -1,6 +1,6 @@
 import type { StoryLogEntry } from '../types';
 import { ALL_STORY_NODES } from '../data/storyNodes';
-import { deriveFlow, type FlowStage, type FlowState } from './FlowMap';
+import { deriveFlow, deriveStarterFlow, type FlowStage, type FlowState } from './FlowMap';
 
 export type MainQuestState = FlowState & { storyLog?: StoryLogEntry[] };
 
@@ -51,6 +51,7 @@ const PANEL_LABELS: Record<string, string> = {
 
 export function deriveMainQuest(state: MainQuestState): MainQuest {
   const flow = deriveFlow(state);
+  const starter = deriveStarterFlow(state);
   const next = flow.next;
   const stage = next?.step.stage ?? 'capital';
   const chapter = CHAPTERS[stage];
@@ -75,7 +76,7 @@ export function deriveMainQuest(state: MainQuestState): MainQuest {
     objective: next?.step.title ?? '复盘与迭代',
     reason: next?.step.why ?? '看看钱、货和订单分别留下了什么经验，再决定下一局怎么走。',
     panel: next?.step.panel,
-    progress: { done: flow.done, total: flow.total },
+    progress: { done: starter.done, total: starter.total },
     reward: following
       ? `推进后：${following.step.title}${following.step.panel ? ` · ${PANEL_LABELS[following.step.panel] ?? '新功能'}` : ''}`
       : '完成主线 · 解锁终局归因报告',

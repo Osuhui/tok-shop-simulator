@@ -18,7 +18,7 @@ export const OnboardingModal: React.FC<Props> = ({ isOpen, onClose }) => {
         你以「{identity.name}」的身份接手了一家跨境小店。启动资金有限，平台、资质、货源和第一笔订单都还没着落。
       </p>
       <p className="mt-2 text-xs leading-relaxed text-slate-500">
-        这不是一张功能清单。游戏会沿着 14 步开店主线，只把当前需要的功能推到你看得见的位置。
+        这不是一张功能清单。游戏会沿着 7 步新手主线（资格 → 选品 → 算账 → 上架 → 出单 → 回款 → 复盘）推进，只把当前需要的功能推到你看得见的位置；想深挖真实开店的 14 步细节，随时可以打开完整流程地图。
       </p>
       <div className="my-5 space-y-2">
         {[

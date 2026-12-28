@@ -28,11 +28,11 @@ import { AffiliateSystem } from '../game/systems/AffiliateSystem';
 import { ship as shipFulfillment } from '../game/systems/Fulfillment';
 import {
   BANKRUPTCY_THRESHOLD,
-  calculateSellPrice,
   getSellingPriceRange,
   isValidSellingPrice,
 } from '../game/engine/formulas';
 import { RegionSystem } from '../game/systems/RegionSystem';
+import { suggestProfitableSellingPrice } from '../game/systems/UnitEconomics';
 import { getRegionConfig } from '../game/data/regions';
 import { applyUpgrade } from '../game/systems/ShopSystem';
 import { analyzeStock } from '../game/systems/StockAlert';
@@ -409,8 +409,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
         result.penaltyLevel === 'heavy' ? 'danger' : 'warning'
       );
     } else {
-      // 合规通过：标记为已上架（开张营业），自然流量仅从已上架库存产生
-      const sellingPrice = calculateSellPrice(product, store.player.currentRegion, store.player.healthScore);
+      // 合规通过：用「可盈利建议价」默认上架（保本价×1.2 与市场参考价取高者），新手首单不先亏
+      const suggestion = suggestProfitableSellingPrice(product, store.player.currentRegion, store.player.healthScore);
+      const sellingPrice = suggestion.price;
       const inventory = store.inventory.map(i =>
         i.productId === productId ? { ...i, isListed: true, listedTitle: title, sellingPrice } : i,
       );
@@ -418,7 +419,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
         inventory,
         workflowFlags: { ...store.workflowFlags, listing_created: true },
       });
-      get().addNotification('上架成功', `商品 "${title}" 已上架（售价 $${sellingPrice}），开始接收自然流量订单`, 'success');
+      get().addNotification(
+        '上架成功',
+        suggestion.viable
+          ? `商品 "${title}" 已上架（建议售价 $${sellingPrice}，保本 $${suggestion.breakEvenPrice}），开始接收自然流量订单`
+          : `商品 "${title}" 已上架，但本区最高可售价 $${sellingPrice} 仍低于保本 $${suggestion.breakEvenPrice}——建议换品或重新核算。`,
+        suggestion.viable ? 'success' : 'warning',
+      );
     }
 
     return {
@@ -1136,7 +1143,9 @@ function advanceOneDay(
     const autoListed = nextState.inventory.map((it) => {
       if (it.inboundQuantity === 0 && !it.isListed) {
         const product = getProduct(it.productId);
-        const sellingPrice = product ? calculateSellPrice(product, nextState.player.currentRegion, nextState.player.healthScore) : undefined;
+        const sellingPrice = product
+          ? suggestProfitableSellingPrice(product, nextState.player.currentRegion, nextState.player.healthScore).price
+          : undefined;
         return { ...it, isListed: true, sellingPrice };
       }
       return it;

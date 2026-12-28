@@ -29,6 +29,9 @@ import { createInitialEmployees } from './systems/EmployeeSystem';
 import { createInitialAchievements } from './systems/AchievementSystem';
 import { createInitialMetricsHistory } from './systems/MetricsSystem';
 import { getRequiredCertIds } from './systems/OpeningSystem';
+import { getProduct } from './data/products';
+import { getRegionConfig } from './data/regions';
+import { suggestProfitableSellingPrice } from './systems/UnitEconomics';
 
 export type NewGameOptions = {
   identityId?: IdentityId;
@@ -88,14 +91,26 @@ export function generateInitialState(opts: NewGameOptions = {}): GameState {
   // 店未开不来单、开了立刻来单——保证 normal/hard「办证开业」后绝不卡在「有货却无单」的死胡同。
   // 新采购到的货仍默认未上架（SourcingSystem），保留「上架开张」机制与教学。
   const initiallyListed = true;
+  const initialStock: { productId: string; quantity: number; inboundQuantity: number; warehouseType: 'self'; isListed: boolean; sellingPrice?: number }[] = [
+    { productId: 'prod_stanup_cup', quantity: 30, inboundQuantity: 0, warehouseType: 'self', isListed: initiallyListed },
+    { productId: 'prod_novelty_snacks', quantity: 50, inboundQuantity: 0, warehouseType: 'self', isListed: initiallyListed },
+    { productId: 'prod_resistance_bands', quantity: 20, inboundQuantity: 0, warehouseType: 'self', isListed: initiallyListed },
+  ];
+  // 首局默认价必须能赚钱：给初始库存写入「可盈利建议价」，避免新手什么都没调就先亏一轮。
+  const inventory = initialStock.map((item) => {
+    const product = getProduct(item.productId);
+    if (!product) return item;
+    const suggestion = suggestProfitableSellingPrice(product, region, player.healthScore);
+    // 只有当地最低成交价可能跌破保本价时才锁定建议价（如东南亚）；
+    // UK/US 的初始库存本来就在盈利区间，保留原有的价格浮动与需求口径，避免破坏既存标定。
+    const floorPrice = getRegionConfig(region).customerPriceRange[0];
+    if (!suggestion.viable || floorPrice >= suggestion.breakEvenPrice) return item;
+    return { ...item, sellingPrice: suggestion.price };
+  });
 
   return {
     player,
-    inventory: [
-      { productId: 'prod_stanup_cup', quantity: 30, inboundQuantity: 0, warehouseType: 'self', isListed: initiallyListed },
-      { productId: 'prod_novelty_snacks', quantity: 50, inboundQuantity: 0, warehouseType: 'self', isListed: initiallyListed },
-      { productId: 'prod_resistance_bands', quantity: 20, inboundQuantity: 0, warehouseType: 'self', isListed: initiallyListed },
-    ],
+    inventory,
     orders: [],
     influencers: [...INFLUENCERS],
     gameSpeed: '1x',

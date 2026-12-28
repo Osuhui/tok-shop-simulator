@@ -26,7 +26,7 @@ export const KPI_GLOSSARY: Record<string, string> = {
 /** 底部导航各面板的白话介绍（按 nav id 索引） */
 export const NAV_GLOSSARY: Record<string, string> = {
   dashboard: '每日经营总览：资金、订单、目标进度都在这。',
-  flow: '真实跨境开店的 14 步流程地图：我在哪一步、下一步做什么、为什么必须做。',
+  flow: '7 步新手主线 + 14 步真实开店流程参考：我在哪一步、下一步做什么、为什么必须做。',
   unitEconomics: '一单到底赚不赚：售价减掉采购、佣金、运费、退货后还剩多少，保本价是多少。',
   sourcing: '从供货商那里进货，仓库里才有商品可卖。',
   listing: '把仓库里的商品挂到店铺对外售卖（不开架就没有自然订单）。',

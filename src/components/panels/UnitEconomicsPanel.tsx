@@ -3,13 +3,14 @@ import { Panel } from '../ui/Panel';
 import { useGameStore } from '../../stores/gameStore';
 import { getProduct } from '../../game/data/products';
 import { getRegionConfig } from '../../game/data/regions';
-import { calculateDailyFixedCost, calculateSellPrice, getSellingPriceRange } from '../../game/engine/formulas';
+import { calculateDailyFixedCost, getSellingPriceRange } from '../../game/engine/formulas';
 import { getActiveRuleMults } from '../../game/engine/StoryDirector';
 import { round2 } from '../../game/engine/cash';
 import {
   computeUnitEconomics,
   describePriceHealth,
   PAYMENT_FEE_RATE,
+  suggestProfitableSellingPrice,
 } from '../../game/systems/UnitEconomics';
 import { shippingMultiplier } from '../../game/systems/CarriersSystem';
 import { formatGold } from '../../utils/format';
@@ -50,12 +51,15 @@ export const UnitEconomicsPanel: React.FC<Props> = ({ onClose }) => {
   const [selectedKey, setSelectedKey] = useState<string | null>(skus[0] ? skuKey(skus[0]) : null);
   const selected = skus.find((i) => skuKey(i) === selectedKey) ?? skus[0] ?? null;
 
-  // 试算价：默认取该 SKU 当前售价（未定价时取建议价）
+  // 试算价：默认取该 SKU 当前售价（未定价时取可盈利建议价）
+  const suggestedPrice = selected ? (() => {
+    const p = getProduct(selected.productId);
+    return p
+      ? suggestProfitableSellingPrice(p, player.currentRegion, player.healthScore, { unitCost: selected.unitCost })
+      : null;
+  })() : null;
   const defaultPrice = selected
-    ? (selected.sellingPrice ??
-      (getProduct(selected.productId)
-        ? calculateSellPrice(getProduct(selected.productId)!, player.currentRegion, player.healthScore)
-        : 0))
+    ? (selected.sellingPrice ?? suggestedPrice?.price ?? 0)
     : 0;
   const [trialPrice, setTrialPrice] = useState<number>(defaultPrice);
   const [baselinePrice, setBaselinePrice] = useState<number>(defaultPrice);

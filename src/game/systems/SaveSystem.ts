@@ -13,7 +13,8 @@ import { createInitialTax } from './TaxSystem';
 import { GOALS } from '../data/goals';
 import { getProduct } from '../data/products';
 import { getTaxRule } from '../data/taxRules';
-import { calculateSellPrice, isValidSellingPrice } from '../engine/formulas';
+import { isValidSellingPrice } from '../engine/formulas';
+import { suggestProfitableSellingPrice } from './UnitEconomics';
 
 const SAVE_PREFIX = 'tokshop-save-slot-';
 export const CURRENT_VERSION = '2.2.0';
@@ -85,7 +86,11 @@ export function migrateState(raw: GameState): GameState {
         const invalidPrice = migrated.sellingPrice !== undefined
           && !isValidSellingPrice(product, playerState.currentRegion, migrated.sellingPrice);
         if (missingPrice || invalidPrice) {
-          migrated.sellingPrice = calculateSellPrice(product, playerState.currentRegion, playerState.healthScore);
+          migrated.sellingPrice = suggestProfitableSellingPrice(
+            product,
+            playerState.currentRegion,
+            playerState.healthScore,
+          ).price;
         }
       }
       return migrated;

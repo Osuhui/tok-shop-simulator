@@ -5,8 +5,11 @@ import { ClickableCard } from '../ui/ClickableCard';
 import { useGameStore } from '../../stores/gameStore';
 import { getProductsByRegion, getProduct } from '../../game/data/products';
 import { getRegionConfig } from '../../game/data/regions';
-import { calculatePurchaseCost, calculateSellPrice } from '../../game/engine/formulas';
-import { calculateBreakEvenPrice } from '../../game/systems/UnitEconomics';
+import { calculatePurchaseCost } from '../../game/engine/formulas';
+import {
+  computeUnitEconomics,
+  suggestProfitableSellingPrice,
+} from '../../game/systems/UnitEconomics';
 import { purchaseDiscount } from '../../game/systems/SourcingSystem';
 import { formatGold } from '../../utils/format';
 import type { Product, WarehouseType } from '../../game/types';
@@ -79,11 +82,20 @@ export const SourcingPanel: React.FC<Props> = ({ onClose }) => {
         )}
       </div>
       {/* 商品列表 */}
+      <p className="mb-2 text-[11px] leading-relaxed text-slate-500">
+        先看「单件赚不赚」：建议售价 = 市场参考价与真实保本价 ×1.2 取高者（已计入佣金、运费、退款与 COD 拒收）。
+      </p>
       <div className="grid grid-cols-2 md:grid-cols-3 gap-2 mb-4 max-h-64 overflow-y-auto">
         {products.map(product => {
-          const localSuggested = calculateSellPrice(product, player.currentRegion, player.healthScore);
-          const breakEven = calculateBreakEvenPrice({ product, region: regionConfig, includeEstimated: true });
-          const belowBreakEven = localSuggested < breakEven;
+          const unitCost = product.cost * discount;
+          const suggestion = suggestProfitableSellingPrice(product, player.currentRegion, player.healthScore, { unitCost });
+          const unitEcon = computeUnitEconomics({
+            product,
+            region: regionConfig,
+            sellingPrice: suggestion.price,
+            unitCost,
+          });
+          const unitProfit = unitEcon.settledGrossProfit;
           return (
             <ClickableCard
               key={product.id}
@@ -100,10 +112,25 @@ export const SourcingPanel: React.FC<Props> = ({ onClose }) => {
                 {product.category} · {product.riskLevel === 'counterfeit' ? '⚠️山寨' : product.riskLevel === 'whiteLabel' ? '白牌' : '正品'}
               </p>
               <p className="text-xs text-amber-400 mt-1">采购价 {formatGold(product.cost)}</p>
-              <p className="text-xs text-slate-500">
-                当地建议售价 {formatGold(localSuggested)}
-                {belowBreakEven && <span className="text-rose-400"> · ⚠️低于保本价</span>}
-              </p>
+              {suggestion.viable ? (
+                <>
+                  <p className="text-xs text-emerald-300">
+                    建议售价 {formatGold(suggestion.price)}
+                  </p>
+                  <p className="text-[11px] text-emerald-400/80">
+                    单件约赚 {formatGold(unitProfit)} · 保本 {formatGold(suggestion.breakEvenPrice)}
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p className="text-xs text-slate-500">
+                    市场参考价 {formatGold(suggestion.price)}
+                  </p>
+                  <p className="text-[11px] text-rose-400">
+                    ⚠️ 按当地可接受价卖仍低于保本 {formatGold(suggestion.breakEvenPrice)}，卖一件亏一件
+                  </p>
+                </>
+              )}
             </ClickableCard>
           );
         })}

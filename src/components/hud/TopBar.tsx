@@ -8,6 +8,7 @@ import type { GameSpeed } from '../../game/types';
 import { summarizeReceivables } from '../../game/systems/Receivables';
 import { Icon } from '../ui/Icon';
 import type { IconName } from '../ui/Icon';
+import { countActionableUnread } from '../../game/systems/NotificationSystem';
 
 const speeds: GameSpeed[] = ['pause', '1x', '2x', '4x', '8x'];
 
@@ -25,7 +26,8 @@ export const TopBar: React.FC = () => {
   const toggleSettings = useUIStore(s => s.toggleSettings);
   const [collapsed, setCollapsed] = useState(false);
 
-  const unreadCount = notifications.filter(n => !n.read).length;
+  // 角标只提醒会改变决策的「待处理」通知；经营流水/成就等仍记在通知中心，不抢注意力
+  const unreadCount = countActionableUnread(notifications);
 
   return (
     <div className="hud-surface fixed top-0 left-0 right-0 z-40 pt-[env(safe-area-inset-top)]">

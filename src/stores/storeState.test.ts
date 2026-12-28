@@ -5,6 +5,7 @@ import { makeTestOrder, createTestState } from '../game/testFixtures';
 import { computeNetWorth } from '../game/engine/valuation';
 import { getSellingPriceRange } from '../game/engine/formulas';
 import { getProduct } from '../game/data/products';
+import { countActionableUnread } from '../game/systems/NotificationSystem';
 
 function startGame() {
   useGameStore.getState().initNewGame({
@@ -85,6 +86,17 @@ describe('Store 现金账本与持久化', () => {
       (notification) => notification.title === '💰 首笔回款到账',
     )).toBe(true);
     random.mockRestore();
+  });
+
+  it('顶栏角标只数会改变决策的待处理通知，经营流水不抢注意力', () => {
+    const notifications = [
+      { id: 'a', title: '缺货', message: '', type: 'danger', timestamp: 1, day: 1, read: false },
+      { id: 'b', title: '库存低', message: '', type: 'warning', timestamp: 1, day: 1, read: false },
+      { id: 'c', title: '流水', message: '', type: 'info', timestamp: 1, day: 1, read: false },
+      { id: 'd', title: '成就', message: '', type: 'success', timestamp: 1, day: 1, read: false },
+      { id: 'e', title: '已读警告', message: '', type: 'danger', timestamp: 1, day: 1, read: true },
+    ] as never;
+    expect(countActionableUnread(notifications)).toBe(2);
   });
 
   it('高频经营流水不会把危险警告挤出通知中心', () => {

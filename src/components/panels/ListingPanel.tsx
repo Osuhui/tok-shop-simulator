@@ -8,6 +8,11 @@ import { CERT_DEFINITION_MAP } from '../../game/data/certificates';
 import { getProduct } from '../../game/data/products';
 import { getSellingPriceRange, isValidSellingPrice } from '../../game/engine/formulas';
 import { getPromotionBoost } from '../../game/systems/FinanceSystem';
+import { getRegionConfig } from '../../game/data/regions';
+import {
+  computeUnitEconomics,
+  suggestProfitableSellingPrice,
+} from '../../game/systems/UnitEconomics';
 import type { InventoryItem } from '../../game/types';
 
 interface Props { onClose: () => void }
@@ -16,6 +21,7 @@ export const ListingPanel: React.FC<Props> = ({ onClose }) => {
   const inventory = useGameStore(s => s.inventory);
   const certificates = useGameStore(s => s.certificates);
   const currentRegion = useGameStore(s => s.player.currentRegion);
+  const healthScore = useGameStore(s => s.player.healthScore);
   const checkAndListProduct = useGameStore(s => s.checkAndListProduct);
   const updateSellingPrice = useGameStore(s => s.updateSellingPrice);
   const [selectedItem, setSelectedItem] = useState<string | null>(null);
@@ -94,6 +100,17 @@ export const ListingPanel: React.FC<Props> = ({ onClose }) => {
                 : false;
               const priceDiff = ((currentPrice - basePrice) / basePrice * 100).toFixed(0);
               const isEditing = editingPriceItem === `${item.productId}-${item.warehouseType}`;
+              const suggestion = product
+                ? suggestProfitableSellingPrice(product, currentRegion, healthScore, { unitCost: item.unitCost })
+                : null;
+              const trialEcon = product && isEditing
+                ? computeUnitEconomics({
+                    product,
+                    region: getRegionConfig(currentRegion),
+                    sellingPrice: newPrice,
+                    unitCost: item.unitCost,
+                  })
+                : null;
 
               return (
                 <div
@@ -104,6 +121,13 @@ export const ListingPanel: React.FC<Props> = ({ onClose }) => {
                   <p className="text-xs text-slate-500 mt-1">
                     基准价: ${basePrice.toFixed(2)} · 库存: {item.quantity}
                   </p>
+                  {suggestion && (
+                    <p className={`text-[11px] ${suggestion.viable ? 'text-emerald-400/80' : 'text-rose-400'}`}>
+                      {suggestion.viable
+                        ? `建议价 $${suggestion.price.toFixed(2)} · 保本 $${suggestion.breakEvenPrice.toFixed(2)}`
+                        : `⚠️ 保本 $${suggestion.breakEvenPrice.toFixed(2)}，本区卖这款会亏`}
+                    </p>
+                  )}
                   {!isEditing ? (
                     <button
                       onClick={() => {
@@ -136,6 +160,21 @@ export const ListingPanel: React.FC<Props> = ({ onClose }) => {
                         aria-invalid={!priceValid}
                         className="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1 text-sm text-white focus:outline-none focus:border-emerald-500"
                       />
+                      {trialEcon && suggestion && (
+                        <p className={`text-[11px] ${trialEcon.settledGrossProfit >= 0 ? 'text-emerald-300' : 'text-rose-400'}`}>
+                          按此价单件约{trialEcon.settledGrossProfit >= 0 ? '赚' : '亏'} $
+                          {Math.abs(trialEcon.settledGrossProfit).toFixed(2)} · 保本 ${suggestion.breakEvenPrice.toFixed(2)}
+                        </p>
+                      )}
+                      {suggestion && Math.abs(newPrice - suggestion.price) > 0.009 && (
+                        <button
+                          type="button"
+                          onClick={() => setNewPrice(suggestion.price)}
+                          className="text-[11px] text-purple-300 underline underline-offset-2 hover:text-purple-200 cursor-pointer"
+                        >
+                          改用建议价 ${suggestion.price.toFixed(2)}
+                        </button>
+                      )}
                       <div className="flex gap-1">
                         <Button
                           size="sm"

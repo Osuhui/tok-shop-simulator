@@ -59,9 +59,11 @@ export const MainMenu: React.FC = () => {
   const [saves, setSaves] = useState<{ slot: number; slotName: string; timestamp: number; day: number }[]>([]);
   const [loading, setLoading] = useState(false);
   const [step, setStep] = useState<'home' | 'setup'>('home');
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  // 首局默认：东南亚 · 辞职创业者 · 轻松（低客单价、免税、无强制办证，先把第一笔赚钱订单跑通）
   const [selIdentity, setSelIdentity] = useState<IdentityId>('entrepreneur');
-  const [selDifficulty, setSelDifficulty] = useState<DifficultyId>('normal');
-  const [selRegion, setSelRegion] = useState<RegionId>('UK');
+  const [selDifficulty, setSelDifficulty] = useState<DifficultyId>('easy');
+  const [selRegion, setSelRegion] = useState<RegionId>('SEA');
   const initNewGame = useGameStore(s => s.initNewGame);
   const loadGame = useGameStore(s => s.loadGame);
 
@@ -91,6 +93,37 @@ export const MainMenu: React.FC = () => {
             <button onClick={() => setStep('home')} className="text-slate-500 hover:text-white text-sm cursor-pointer transition-colors">← 返回</button>
           </div>
 
+          {!showAdvanced ? (
+            <>
+              {/* 推荐新手局：首局只保留一个默认组合，减少开局选择负担 */}
+              <div className="glass-panel mb-5 bg-gradient-to-br from-emerald-500/10 via-slate-900/60 to-purple-500/10">
+                <p className="text-xs font-bold tracking-wide text-emerald-300">🌱 推荐新手局</p>
+                <h2 className="mt-1 text-xl font-bold text-slate-100">东南亚 · 辞职创业者 · 轻松</h2>
+                <p className="mt-1 text-xs leading-relaxed text-slate-400">
+                  第一局先跑通 7 步主线：选品 → 算账 → 上架 → 出单 → 发货 → 回款 → 复盘。
+                  这里免税、无强制办证、客单价低，照建议价卖就能先赚到第一笔钱。
+                </p>
+                <ul className="mt-3 space-y-1 text-[11px] text-slate-400">
+                  <li>• 启动资金 ${Math.round(IDENTITIES.entrepreneur.startGold * 1.3).toLocaleString()} · Lv.{IDENTITIES.entrepreneur.startShopLevel} 起步</li>
+                  <li>• 商品默认按「可盈利建议价」上架，首单不先亏</li>
+                  <li>• 只展示当前需要的功能，其余随主线逐步解锁</li>
+                </ul>
+                <div className="mt-4 rounded-lg bg-black/20 px-3 py-2 text-xs text-emerald-300">
+                  🏁 {GOALS.easy.label}
+                </div>
+              </div>
+              <Button variant="primary" size="lg" className="w-full" onClick={handleStart}>
+                🚀 按推荐配置开局
+              </Button>
+              <button
+                onClick={() => setShowAdvanced(true)}
+                className="mt-3 w-full text-xs text-slate-500 hover:text-slate-300 cursor-pointer transition-colors"
+              >
+                自定义身份 / 难度 / 地区 →
+              </button>
+            </>
+          ) : (
+            <>
           {/* 身份选择 */}
           <div className="glass-panel mb-5">
             <h3 className="text-sm font-bold text-slate-400 mb-3">① 选择身份</h3>
@@ -172,6 +205,23 @@ export const MainMenu: React.FC = () => {
           <Button variant="primary" size="lg" className="w-full" onClick={handleStart}>
             🚀 进入游戏
           </Button>
+          <div className="mt-3 flex items-center justify-between text-xs text-slate-500">
+            <button
+              onClick={() => {
+                setSelIdentity('entrepreneur');
+                setSelDifficulty('easy');
+                setSelRegion('SEA');
+              }}
+              className="hover:text-slate-300 cursor-pointer transition-colors"
+            >
+              恢复推荐配置
+            </button>
+            <button onClick={() => setShowAdvanced(false)} className="hover:text-slate-300 cursor-pointer transition-colors">
+              ← 收起自定义
+            </button>
+          </div>
+            </>
+          )}
         </div>
       </div>
     );

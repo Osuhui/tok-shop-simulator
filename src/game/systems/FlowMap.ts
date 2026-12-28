@@ -363,6 +363,75 @@ export function deriveFlow(state: FlowState): FlowSummary {
   };
 }
 
+// ============================================================
+// 新手 7 步主线：把 14 个真实步骤压成 7 个「玩家能记住的关卡」
+// 详细 14 步仍保留给流程地图/教学参考，主线进度按 7 步展示。
+// ============================================================
+export interface StarterStepDef {
+  id: string;
+  index: number;
+  title: string;
+  desc: string;
+  stepIds: FlowStepId[];
+}
+
+export const STARTER_STEPS: StarterStepDef[] = [
+  { id: 'open_shop', index: 1, title: '拿到开店资格', desc: '选站点、办证、开店', stepIds: ['platform', 'entity', 'seller_verify', 'receiving'] },
+  { id: 'stock', index: 2, title: '选品备货', desc: '挑一款算得清账的货', stepIds: ['sourcing'] },
+  { id: 'pricing', index: 3, title: '算账定价', desc: '看保本价，把售价定在能赚钱的位置', stepIds: ['pricing'] },
+  { id: 'listing', index: 4, title: '上架开张', desc: '写合规标题，让商品能被搜到', stepIds: ['listing'] },
+  { id: 'first_orders', index: 5, title: '出单并发出', desc: '拿到流量，把第一单发出去', stepIds: ['traffic', 'fulfillment'] },
+  { id: 'cash_after_sales', index: 6, title: '回款与售后', desc: '处理评价，等钱回到账上', stepIds: ['after_sales', 'funds'] },
+  { id: 'compliance_review', index: 7, title: '合规与复盘', desc: '税务/认证补齐，回看这一局', stepIds: ['tax', 'product_compliance', 'review'] },
+];
+
+export interface StarterStepProgress {
+  def: StarterStepDef;
+  done: boolean;
+  active: boolean;
+  panel?: string;
+  /** 该关卡里实际未完成的下一个详细步骤 */
+  nextStep?: FlowStepDef;
+}
+
+export interface StarterFlowSummary {
+  steps: StarterStepProgress[];
+  done: number;
+  total: number;
+  next: StarterStepProgress | null;
+  finished: boolean;
+}
+
+export function deriveStarterFlow(state: FlowState): StarterFlowSummary {
+  const detailed = deriveFlow(state);
+  const byId = new Map(detailed.steps.map((item) => [item.step.id, item]));
+  let activeMarked = false;
+  const steps: StarterStepProgress[] = STARTER_STEPS.map((def) => {
+    const members = def.stepIds.map((id) => byId.get(id)).filter((x): x is FlowStepProgress => Boolean(x));
+    const applicable = members.filter((m) => m.applicable);
+    const pending = applicable.filter((m) => !m.done);
+    const done = pending.length === 0;
+    const active = !done && !activeMarked;
+    if (active) activeMarked = true;
+    const nextStep = pending[0]?.step;
+    return {
+      def,
+      done,
+      active,
+      panel: nextStep?.panel ?? pending[0]?.step.panel,
+      nextStep,
+    };
+  });
+  const done = steps.filter((s) => s.done).length;
+  return {
+    steps,
+    done,
+    total: steps.length,
+    finished: done >= steps.length,
+    next: steps.find((s) => s.active) ?? null,
+  };
+}
+
 /** 只取"下一步该做什么"，供 HUD 提示条复用（避免多处各写一套启发式） */
 export function getNextFlowStep(state: FlowState): FlowStepProgress | null {
   return deriveFlow(state).next;

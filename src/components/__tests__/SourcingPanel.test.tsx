@@ -4,10 +4,9 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { SourcingPanel } from '../panels/SourcingPanel';
 import { fireEvent } from '@testing-library/react';
 import { useGameStore } from '../../stores/gameStore';
-import { calculatePurchaseCost, calculateSellPrice } from '../../game/engine/formulas';
+import { calculatePurchaseCost } from '../../game/engine/formulas';
 import { getProduct } from '../../game/data/products';
-import { getRegionConfig } from '../../game/data/regions';
-import { calculateBreakEvenPrice } from '../../game/systems/UnitEconomics';
+import { suggestProfitableSellingPrice } from '../../game/systems/UnitEconomics';
 import { formatGold } from '../../utils/format';
 import { createTestState } from '../../game/testFixtures';
 
@@ -60,28 +59,26 @@ describe('SourcingPanel', () => {
     expect(true).toBe(true);
   });
 
-  it('东南亚：展示当地建议售价（按区域客单价）并标出低于保本价的商品', () => {
+  it('东南亚：可盈利商品显示建议售价与单件利润，卖不动的贵货仍标红教学', () => {
     const base = createTestState();
     useGameStore.setState(createTestState({ player: { ...base.player, currentRegion: 'SEA' } }));
     const { container } = render(<SourcingPanel onClose={() => {}} />);
-    const sea = getRegionConfig('SEA');
-    const phone = getProduct('prod_dysoon')!;
-    const localPrice = calculateSellPrice(phone, 'SEA', 5);
-    const breakEven = calculateBreakEvenPrice({
-      product: phone,
-      region: sea,
-      includeEstimated: true,
-    });
-    expect(localPrice).toBeLessThan(breakEven);
-    expect(container.textContent).toContain(`当地建议售价 ${formatGold(localPrice)}`);
-    expect(container.textContent).toContain('⚠️低于保本价');
 
-    // 便宜的本地品（水杯）在 SEA 最低运费下调后，按当地建议价不再倒亏
+    // 便宜的本地品（水杯）给「能赚钱的建议价」：高于保本价，且展示单件利润
     const cup = getProduct('prod_stanup_cup')!;
-    const cupPrice = calculateSellPrice(cup, 'SEA', 5);
-    const cupBreakEven = calculateBreakEvenPrice({ product: cup, region: sea, includeEstimated: true });
-    expect(cupPrice).toBeGreaterThanOrEqual(cupBreakEven);
-    expect(container.textContent).toContain(`当地建议售价 ${formatGold(cupPrice)}`);
+    const cupSuggestion = suggestProfitableSellingPrice(cup, 'SEA', 5);
+    expect(cupSuggestion.viable).toBe(true);
+    expect(cupSuggestion.price).toBeGreaterThanOrEqual(cupSuggestion.breakEvenPrice);
+    expect(container.textContent).toContain(`建议售价 ${formatGold(cupSuggestion.price)}`);
+    expect(container.textContent).toContain('单件约赚');
+
+    // 高成本商品在本地市场价上限内卖不回本：保留红字警告，不诱导新手定价 $160 硬卖
+    const phone = getProduct('prod_dysoon')!;
+    const phoneSuggestion = suggestProfitableSellingPrice(phone, 'SEA', 5);
+    expect(phoneSuggestion.viable).toBe(false);
+    expect(phoneSuggestion.price).toBeLessThan(phoneSuggestion.breakEvenPrice);
+    expect(container.textContent).toContain(`市场参考价 ${formatGold(phoneSuggestion.price)}`);
+    expect(container.textContent).toContain('⚠️ 按当地可接受价卖仍低于保本');
   });
 
   it('老兵身份：采购总价按身份折扣显示，与真实扣款同口径', () => {

@@ -8,8 +8,11 @@ import type { Product, RegionConfig, RegionId } from '../types';
 import {
   calculatePriceDemandMultiplier,
   calculateRefundRate,
+  calculateSellPrice,
   calculateShippingCost,
+  getSellingPriceRange,
 } from '../engine/formulas';
+import { getRegionConfig } from '../data/regions';
 import { round2 } from '../engine/cash';
 
 const HEADWAY_RATE_PER_KG: Record<RegionId, number> = {
@@ -114,6 +117,62 @@ export function calculateBreakEvenPrice(input: {
   const denominator = (1 - takeRate) * codKeep;
   if (denominator <= 0.01) return Number.POSITIVE_INFINITY;
   return round2(fixed / denominator);
+}
+
+export interface ProfitablePriceSuggestion {
+  /** 建议直接采用的售价（落在允许区间内，优先“市场参考价 / 真实保本价×1.2”中较高者） */
+  price: number;
+  /** 含 COD 拒收与 ≈ 项的真实保本价 */
+  breakEvenPrice: number;
+  /** 未受价格区间截断前的目标价 */
+  targetPrice: number;
+  /** 该售价是否不低于真实保本价（false = 这个站点卖这款货注定亏，建议换品） */
+  viable: boolean;
+  /** 目标价被售价区间上限截断 */
+  clamped: boolean;
+}
+
+/**
+ * 新手的「可盈利默认价」：市场参考价与真实保本价 ×(1+缓冲) 取高者，再收进允许售价区间。
+ * 目的：首局默认上架就能赚钱，玩家先体验正反馈，再回头理解保本价与定价区间。
+ */
+export function suggestProfitableSellingPrice(
+  product: Product,
+  regionId: RegionId,
+  healthScore = 5,
+  opts: {
+    unitCost?: number;
+    marginBuffer?: number;
+    shippingMultiplier?: number;
+    customerServiceCount?: number;
+  } = {},
+): ProfitablePriceSuggestion {
+  const region = getRegionConfig(regionId);
+  const breakEvenPrice = calculateBreakEvenPrice({
+    product,
+    region,
+    includeEstimated: true,
+    unitCost: opts.unitCost,
+    shippingMultiplier: opts.shippingMultiplier,
+    customerServiceCount: opts.customerServiceCount,
+  });
+  const suggested = calculateSellPrice(product, regionId, healthScore);
+  const marketReference = calculateSellPrice(product, regionId, 5);
+  const marginBuffer = Math.max(0, opts.marginBuffer ?? 0.2);
+  const targetPrice = round2(Math.max(suggested, breakEvenPrice * (1 + marginBuffer)));
+  const range = getSellingPriceRange(product, regionId);
+  // 超过本地市场参考价 2 倍就算「本地卖不动」：需求会被压到地板，不能当作新手默认解
+  const localMarketCap = marketReference * 2;
+  const canPriceProfitable = targetPrice <= localMarketCap + 0.01 && targetPrice <= range.max + 0.01;
+  const viable = Number.isFinite(breakEvenPrice) && canPriceProfitable && targetPrice >= breakEvenPrice - 0.01;
+  const safeSuggested = round2(Math.min(Math.max(suggested, range.min), range.max));
+  return {
+    price: viable ? round2(targetPrice) : safeSuggested,
+    breakEvenPrice,
+    targetPrice,
+    viable,
+    clamped: targetPrice > range.max + 0.01,
+  };
 }
 
 export function computeUnitEconomics(input: UnitEconomicsInput): UnitEconomicsResult {
