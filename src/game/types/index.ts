@@ -676,6 +676,8 @@ export interface GameState {
   // 故事线字段（附录 C.2.1）
   storyFlags: Record<string, boolean>;   // 剧情标记：世界观事实
   storyLog: StoryLogEntry[];             // 剧情日志：结局回顾的唯一来源
+  /** 经营行为累计的关系信任进度（里程碑计数，见 RelationshipSystem） */
+  relationProgress?: Record<string, number>;
   relations: Record<RelationId, RelationState>;  // 关系账本：5 方 × (信任值 + 标签)
   pact?: Pact;                           // 契约：融资/独家/出售等不可逆结果
   activeRules: ActiveRule[];             // 激活中的规则效果（每日清理过期项）

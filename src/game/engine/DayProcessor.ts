@@ -27,6 +27,7 @@ import { cleanupExpiredInsights } from '../systems/MarketResearchSystem';
 import { claimOnboardingReward } from '../systems/OnboardingSystem';
 import { storyEffectProcessor } from '../systems/StoryEffectSystem';
 import { storyFollowUpProcessor } from '../systems/StoryFollowUpSystem';
+import { relationshipProcessor } from '../systems/RelationshipSystem';
 import { addCash, ledgerForDay, summarizeLedger, operatingRevenue, round2 } from './cash';
 import { cleanupExpiredRules, updatePreview } from './StoryDirector';
 
@@ -220,6 +221,7 @@ export const DAY_PROCESSORS: DayProcessor[] = [
   loanDueReminderProcessor,
   advanceCertificatesProcessor,
   onboardingRewardProcessor,
+  relationshipProcessor,   // 经营行为累计关系信任（需在剧情调度前）
   storyDirectorProcessor,
   storyEffectProcessor,    // 剧情延后效果（如 D30 补贴审批）
   storyFollowUpProcessor,  // 剧情选择 3~5 天后回访（只读账本，不改数值）

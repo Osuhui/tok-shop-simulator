@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { createTestState } from '../../game/testFixtures';
 import type { GameState, MetricHistory } from '../../game/types';
 import { StageReport } from '../panels/StageReport';
+import { ENDING_GALLERY_KEY } from '../../game/systems/EndingGallery';
 
 function stateWithMetrics(metricsHistory: MetricHistory): GameState {
   return createTestState({
@@ -33,6 +34,7 @@ describe('StageReport 统计口径', () => {
   });
 
   it('通关回顾页显示终局评价与真实剧情选择（而不是裸节点 id 或中途预览）', () => {
+    localStorage.clear();
     const base = createTestState();
     const state: GameState = createTestState({
       player: { ...base.player, day: 90, gold: 1500, shopLevel: 2 },
@@ -51,6 +53,8 @@ describe('StageReport 统计口径', () => {
     expect(screen.getByText(/第 20 天 · 第一次危机：认罚止损/)).toBeInTheDocument();
     expect(screen.getByText(/第 45 天 · 发展路线：稳健路线/)).toBeInTheDocument();
     expect(screen.getByText(/第 88 天 · 终局抉择：接受融资/)).toBeInTheDocument();
+    // 通关会记入结局图鉴（身份 × 地区）
+    expect(JSON.parse(localStorage.getItem(ENDING_GALLERY_KEY) ?? '[]')).toContain('entrepreneur_SEA');
   });
 
   it('旧指标没有日期时按当前游戏日回推窗口起点', () => {

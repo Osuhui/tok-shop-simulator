@@ -13,6 +13,7 @@ import { track } from '../../utils/telemetry';
 import { getExpansionScore, getRelationAverage, judgePortrait } from './stagePortrait';
 import { describeStoryChoice } from '../../game/data/storyChoiceLabels';
 import { ALL_STORY_NODES } from '../../game/data/storyNodes';
+import { recordUnlockedEnding } from '../../game/systems/EndingGallery';
 
 /** 提取三个转折点 */
 function getTurningPoints(storyLog: StoryLogEntry[]): StoryLogEntry[] {
@@ -91,6 +92,9 @@ export const StageReport: React.FC<StageReportProps> = ({ state, onContinue, onR
   useEffect(() => {
     const openedAt = Date.now();
     const day = state.player.day;
+    if (state.endReason === 'victory') {
+      recordUnlockedEnding(state.identityId, state.player.currentRegion);
+    }
     return () => {
       // eslint-disable-next-line react-hooks/exhaustive-deps
       const clicked = clickedNextRef.current;

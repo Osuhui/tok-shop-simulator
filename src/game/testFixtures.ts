@@ -49,6 +49,7 @@ export function createTestState(overrides: Partial<GameState> = {}): GameState {
     storyFlags: {},
     storyLog: [],
     relations: createInitialRelations(),
+    relationProgress: {},
     pact: undefined,
     activeRules: [],
     upcoming: undefined,

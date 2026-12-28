@@ -132,6 +132,7 @@ export function migrateState(raw: GameState): GameState {
     storyFlags: raw.storyFlags ?? {},
     storyLog: raw.storyLog ?? [],
     relations: raw.relations ?? createInitialRelations(),
+    relationProgress: raw.relationProgress ?? {},
     pact: raw.pact,
     activeRules: raw.activeRules ?? [],
     upcoming: raw.upcoming,

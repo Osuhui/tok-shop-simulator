@@ -153,6 +153,7 @@ export function generateInitialState(opts: NewGameOptions = {}): GameState {
     storyFlags: {},
     storyLog: [],
     relations: createInitialRelations(),
+    relationProgress: {},
     pact: undefined,
     activeRules: [],
     upcoming: undefined,
