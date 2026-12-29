@@ -4,7 +4,7 @@
 import type { GameState, Competitor, ProductCategory, RegionId } from '../types';
 import type { DayProcessor } from '../engine/DayProcessor';
 
-const COMPETITOR_NAMES = ['速卖通优选', '环球优品', '海淘严选', '潮玩工坊', '优价联盟'];
+export const COMPETITOR_NAMES = ['远航优选', '环球优品', '海淘严选', '潮玩工坊', '优价联盟'];
 
 const HOT_BY_REGION: Record<RegionId, ProductCategory[]> = {
   UK: ['electronics', 'home', 'beauty'],

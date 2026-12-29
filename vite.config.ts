@@ -1,8 +1,35 @@
-import { defineConfig } from 'vite'
-import react from '@vitejs/plugin-react'
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { defineConfig, type Plugin } from 'vite';
+import react from '@vitejs/plugin-react';
+
+/**
+ * 生成带完整构建产物清单的 sw.js：
+ * Vite 的懒加载 chunk 文件名带哈希，必须在构建结束时注入，离线才能打开所有面板和 3D 场景。
+ */
+function serviceWorkerPlugin(): Plugin {
+  return {
+    name: 'tokshop-service-worker',
+    apply: 'build',
+    enforce: 'post',
+    generateBundle(_options, bundle) {
+      const builtAssets = Object.keys(bundle)
+        .filter((fileName) => /\.(js|css)$/.test(fileName))
+        .sort()
+        .map((fileName) => `./${fileName}`);
+      const fingerprint = createHash('sha256').update(builtAssets.join('|')).digest('hex').slice(0, 10);
+      const templatePath = fileURLToPath(new URL('./pwa/sw.template.js', import.meta.url));
+      const source = readFileSync(templatePath, 'utf8')
+        .replace('__CACHE_VERSION__', JSON.stringify(fingerprint))
+        .replace('__BUILD_ASSETS__', JSON.stringify(builtAssets));
+      this.emitFile({ type: 'asset', fileName: 'sw.js', source });
+    },
+  };
+}
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), serviceWorkerPlugin()],
   base: './',
   resolve: {
     alias: {

@@ -10,8 +10,9 @@
 | 你想知道 | 读这份 |
 |---|---|
 | 项目现在什么水平、还差什么 | [项目分析报告（DeepSeek 第三方基线，2026-11-28）](analysis/TokShop_Analysis_2026-11-28.md) |
+| 竞品、变现与上架渠道怎么选 | [三视角审核：竞品、经验、变现与渠道](analysis/Product_Competitor_Monetization_Review_2026-12-29.md) |
 | 下一步做什么 | [改进方案 v2（四视角）](plans/Improvement_Plan_v2_2026-11-06.md) |
-| 最近一次试玩发现了什么 | [Round 28 P2 关系信任 / 结局图鉴](playtest/PLAYTEST_ROUND28_P2_RELATION_GALLERY_2026-12-28.md) |
+| 最近一次试玩发现了什么 | [Round 33 PWA 离线可玩 / 品牌去标识化](playtest/PLAYTEST_ROUND33_PWA_BRAND_SAFETY_2026-12-29.md) |
 
 ---
 
@@ -20,6 +21,7 @@
 | 文档 | 日期 | 状态 | 内容 |
 |---|---|---|---|
 | [项目分析报告](analysis/TokShop_Analysis_2026-11-28.md) | 2026-11-28 | ✅ 历史基线 | DeepSeek 第三方分析；2026-11-29 已逐项核对并修复口径/流程/归因，现实化仅进可选难度 |
+| [三视角审核：竞品、经验、变现与上架渠道](analysis/Product_Competitor_Monetization_Review_2026-12-29.md) | 2026-12-29 | ✅ 当前 | 消费级模拟经营与教育沙盘竞品、采购价格锚点、B2B/个人/平台变现路径、Web/PWA/Steam/小游戏/原生 App 渠道判断与 90 天行动清单 |
 | [复评报告：当"游戏"要承担"科普"](analysis/TokShop_Review_2026-11-06.md) | 2026-11-06 | ✅ 当前 | 14 步流程覆盖对照、3 处会教错的地方、教学层建议 |
 | [UI 主题切换与外部设计平台评估](analysis/UI_Theme_And_Design_Tooling_2026-11-29.md) | 2026-11-29 | ✅ 当前 | 3 套内置主题建议、设计令牌改造范围、Tripo 类平台的适用边界与实施顺序 |
 | [难度标定报告（首轮）](analysis/Balance_Calibration_2026-11-04.md) | 2026-11-04 | ✅ 当前 | 三策略 × 三难度矩阵、结构性调整与已知缺口 |
@@ -67,6 +69,7 @@
 | [Round 30：存档备份 / 持久化 / 诊断导出](playtest/PLAYTEST_ROUND30_SAVE_BACKUP_TELEMETRY_2026-12-29.md) | 2026-12-29 | 修复 relationProgress 存档遗漏；存档导出/导入 JSON；申请持久化存储；新增关键漏斗埋点与本地诊断导出；416 测试 + 18 项模拟 |
 | [Round 31：P1 首屏瘦身与 3D 降级](playtest/PLAYTEST_ROUND31_LAZY_PANELS_WEBGL_FALLBACK_2026-12-29.md) | 2026-12-29 | 21 个二级面板 lazy 按需加载（index gzip -20KB）；WebGL 不可用/异常时 2D 快捷入口降级；417 测试 + 18 项模拟 |
 | [Round 32：身份规则 / 净资产口径 / 存档快照](playtest/PLAYTEST_ROUND32_IDENTITY_RULES_NETWORTH_2026-12-29.md) | 2026-12-29 | 身份规则从配置派生并展示启动贷款；看板改用共享 computeNetWorth 修正口径；pickGameState 抽到 StateSnapshot；420 测试 + 18 项模拟 |
+| [Round 33：PWA 离线可玩 / 品牌去标识化](playtest/PLAYTEST_ROUND33_PWA_BRAND_SAFETY_2026-12-29.md) | 2026-12-29 | manifest/图标/安装按钮/隐私说明；构建期生成完整预缓存 sw.js（38 条），断网可进游戏；竞品名去真实品牌并加测试；424 测试 + 18 项模拟 |
 
 > ⚠️ 全部试玩为 **AI 自评**，无真人样本；不同轮次配置不同，数字不可横比。
 

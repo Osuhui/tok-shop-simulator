@@ -31,6 +31,7 @@
 | [Round 30：三视角复盘后的 P0（存档备份 / 持久化 / 诊断导出）](PLAYTEST_ROUND30_SAVE_BACKUP_TELEMETRY_2026-12-29.md) | 2026-12-29 | 最新工作区；推荐新手局 + 浏览器实玩 | 416 项测试 + 18 项模拟 | 修复 pickGameState 漏存 relationProgress；存档导出/导入 JSON（含迁移与校验）；申请持久化存储；新增 run_start/day_7/first_payment/game_end 埋点与本地诊断数据导出；标定不变 |
 | [Round 31：P1 首屏瘦身与 3D 场景降级](PLAYTEST_ROUND31_LAZY_PANELS_WEBGL_FALLBACK_2026-12-29.md) | 2026-12-29 | 最新工作区；推荐新手局 + 浏览器实玩 | 417 项测试 + 18 项模拟 | 21 个二级面板改为 lazy + Suspense，首屏 index gzip 167.56→147.50 KB；WebGL 不可用/渲染异常时显示 2D 快捷入口；新增 GameScene 降级测试；标定不变 |
 | [Round 32：身份规则透明化 / 净资产口径 / 存档快照抽离](PLAYTEST_ROUND32_IDENTITY_RULES_NETWORTH_2026-12-29.md) | 2026-12-29 | 最新工作区；推荐新手局 + 浏览器实玩 | 420 项测试 + 18 项模拟 | 身份规则从配置派生并在开局/看板/欢迎通知展示（含创业者 $3k 启动贷款与 Day 90 应还 $3.2k）；看板改用共享 computeNetWorth 并修正为「现金+货值−负债」；pickGameState 抽到 StateSnapshot；标定不变 |
+| [Round 33：PWA 离线可玩 / 品牌去标识化 / 隐私说明](PLAYTEST_ROUND33_PWA_BRAND_SAFETY_2026-12-29.md) | 2026-12-29 | 最新工作区；生产构建 + 浏览器断网验证 | 424 项测试 + 18 项模拟 | 新增 manifest、品牌图标、安装按钮、隐私说明；构建期生成带完整 chunk 清单的 sw.js（38 条预缓存）；「速卖通优选」改为虚构「远航优选」并加品牌安全测试；标定不变 |
 
 **R12 的结论**：R11 的主要问题基本修复，"修复验收通过"；但仍有四条结构性问题——
 

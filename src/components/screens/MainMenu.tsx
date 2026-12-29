@@ -6,6 +6,7 @@ import { IDENTITIES } from '../../game/data/identities';
 import { getIdentityRule } from '../../game/data/identityRules';
 import { getGoalForConfig } from '../../game/data/goals';
 import { getRegionChapter } from '../../game/data/regionChapters';
+import { PwaInstallButton } from '../PwaInstallButton';
 import type { IdentityId, DifficultyId, RegionId } from '../../game/types';
 
 const IDENTITY_CARDS: Record<string, { icon: string; color: string; tags: string[] }> = {
@@ -314,7 +315,18 @@ export const MainMenu: React.FC = () => {
           </div>
         )}
 
-        <p className="text-[10px] text-slate-700 mt-16">TokShop Simulator v2.1.0</p>
+        <div className="mt-10 flex flex-col items-center gap-2">
+          <PwaInstallButton />
+          <p className="text-[10px] text-slate-600">
+            TokShop Simulator v2.1.0 · 教学沙盘，数据仅保存在本机浏览器
+          </p>
+          <a
+            href="./privacy.html"
+            className="text-[10px] text-slate-600 hover:text-slate-400 underline underline-offset-2 transition-colors"
+          >
+            隐私说明
+          </a>
+        </div>
       </div>
     </div>
   );
