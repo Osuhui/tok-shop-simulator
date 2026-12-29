@@ -12,7 +12,14 @@ export type TelemetryName =
   | 'unit_econ_open'
   | 'unit_econ_price_change'
   | 'end_report_view'
-  | 'quiz_answer';
+  | 'quiz_answer'
+  // 产品漏斗事件：纯本机记录，用于导出反馈数据
+  | 'run_start'
+  | 'day_7'
+  | 'first_payment'
+  | 'game_end'
+  | 'save_export'
+  | 'save_import';
 
 export interface TelemetryEvent {
   name: TelemetryName;
@@ -80,7 +87,30 @@ export function countTelemetry(name: TelemetryName): number {
   return readTelemetry().filter((e) => e.name === name).length;
 }
 
-/** 导出为 JSON 字符串（供"我的开店清单"或反馈附件使用） */
+/** 导出为 JSON 字符串（供"我的开店清单"或反馈附件） */
 export function exportTelemetryJson(): string {
   return JSON.stringify(readTelemetry(), null, 2);
+}
+
+export interface TelemetryReport {
+  exportedAt: string;
+  eventCount: number;
+  counts: Record<string, number>;
+  events: TelemetryEvent[];
+}
+
+/** 汇总本地事件计数并打包为可发给开发者的诊断 JSON（不含任何账号/个人信息） */
+export function buildTelemetryReport(): string {
+  const events = readTelemetry();
+  const counts: Record<string, number> = {};
+  for (const event of events) {
+    counts[event.name] = (counts[event.name] ?? 0) + 1;
+  }
+  const report: TelemetryReport = {
+    exportedAt: new Date().toISOString(),
+    eventCount: events.length,
+    counts,
+    events,
+  };
+  return JSON.stringify(report, null, 2);
 }

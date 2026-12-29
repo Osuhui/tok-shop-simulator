@@ -15,9 +15,95 @@ import { getProduct } from '../data/products';
 import { getTaxRule } from '../data/taxRules';
 import { isValidSellingPrice } from '../engine/formulas';
 import { suggestProfitableSellingPrice } from './UnitEconomics';
+import { track } from '../../utils/telemetry';
 
 const SAVE_PREFIX = 'tokshop-save-slot-';
 export const CURRENT_VERSION = '2.2.0';
+
+let persistPromise: Promise<boolean> | null = null;
+
+/**
+ * 申请浏览器持久化存储，降低自动存档被浏览器回收的概率。
+ * 不支持的环境（测试 / 老浏览器 / 隐私模式）静默返回 false。
+ */
+export function requestPersistentStorage(): Promise<boolean> {
+  if (!persistPromise) {
+    persistPromise = (async () => {
+      try {
+        if (typeof navigator === 'undefined' || !navigator.storage?.persist) return false;
+        if (await navigator.storage.persisted?.()) return true;
+        return await navigator.storage.persist();
+      } catch {
+        return false;
+      }
+    })();
+  }
+  return persistPromise;
+}
+
+export interface ImportSaveResult {
+  ok: boolean;
+  message: string;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+/**
+ * 导出槽位存档为 JSON 文本（带当前版本与迁移后的状态），用于本机备份。
+ * 返回 null 表示槽位不存在或读取失败。
+ */
+export async function exportSaveText(slot: number): Promise<string | null> {
+  const data = await SaveSystem.load(slot);
+  if (!data) return null;
+  track('save_export', data.state.player?.day ?? 0, { slot });
+  return JSON.stringify(data, null, 2);
+}
+
+/**
+ * 从 JSON 文本导入存档到指定槽位。
+ * 兼容两种格式：完整 SaveData（{version,state,...}）或直接导出的 GameState。
+ * 导入前会走 migrateState，老版本备份也能补字段。
+ */
+export async function importSaveText(slot: number, text: string, slotName?: string): Promise<ImportSaveResult> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { ok: false, message: '导入失败：文件不是有效的 JSON' };
+  }
+  if (!isObject(parsed)) {
+    return { ok: false, message: '导入失败：文件内容不是存档对象' };
+  }
+
+  const wrappedState = isObject(parsed.state) ? parsed.state : null;
+  const rawState = wrappedState ?? parsed;
+  const player = rawState.player;
+  const hasCoreState =
+    isObject(player) &&
+    typeof player.day === 'number' &&
+    Array.isArray(rawState.inventory) &&
+    Array.isArray(rawState.orders);
+  if (!hasCoreState) {
+    return { ok: false, message: '导入失败：不是 TokShop 存档文件（缺少 player / inventory / orders）' };
+  }
+
+  try {
+    const migrated = migrateState(rawState as unknown as GameState);
+    const name = slotName?.trim()
+      || (typeof parsed.slotName === 'string' && parsed.slotName.trim())
+      || `导入存档 ${slot}`;
+    const ok = await SaveSystem.save(slot, migrated, name);
+    if (ok) track('save_import', migrated.player.day, { slot });
+    return ok
+      ? { ok: true, message: `已导入到槽位 ${slot}（Day ${migrated.player.day}）` }
+      : { ok: false, message: '导入失败：无法写入本机存档' };
+  } catch (err) {
+    console.error('Import failed:', err);
+    return { ok: false, message: '导入失败：存档数据损坏或版本不兼容' };
+  }
+}
 
 /** 创建初始关系状态（5 方，信任值 0，无标签） */
 function createInitialRelations(): Record<RelationId, RelationState> {
@@ -144,6 +230,7 @@ export const SaveSystem = {
   /** 保存游戏 */
   async save(slot: number, state: GameState, slotName?: string): Promise<boolean> {
     try {
+      void requestPersistentStorage();
       const data: SaveData = {
         version: CURRENT_VERSION,
         timestamp: Date.now(),

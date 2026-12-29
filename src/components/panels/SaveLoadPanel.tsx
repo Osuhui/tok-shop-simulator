@@ -1,8 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Panel } from '../ui/Panel';
 import { Button } from '../ui/Button';
 import { useGameStore } from '../../stores/gameStore';
-import { SaveSystem } from '../../game/systems/SaveSystem';
+import {
+  SaveSystem,
+  exportSaveText,
+  importSaveText,
+  requestPersistentStorage,
+} from '../../game/systems/SaveSystem';
+import { downloadTextFile, fileStamp } from '../../utils/download';
 
 interface SaveInfo {
   slot: number;
@@ -26,6 +32,8 @@ export const SaveLoadPanel: React.FC<Props> = ({ onClose }) => {
   const [names, setNames] = useState<Record<number, string>>({});
   const [status, setStatus] = useState<{ ok: boolean; msg: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [importSlot, setImportSlot] = useState<number | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const refresh = async () => {
     const list = await SaveSystem.listSaves();
@@ -36,6 +44,7 @@ export const SaveLoadPanel: React.FC<Props> = ({ onClose }) => {
 
   useEffect(() => {
     refresh();
+    void requestPersistentStorage();
   }, []);
 
   const handleSave = async (slot: number) => {
@@ -64,6 +73,49 @@ export const SaveLoadPanel: React.FC<Props> = ({ onClose }) => {
     setBusy(false);
     setStatus({ ok, msg: ok ? `已删除槽位 ${slot}` : '删除失败' });
     await refresh();
+  };
+
+  const handleExport = async (slot: number) => {
+    setBusy(true);
+    const text = await exportSaveText(slot);
+    setBusy(false);
+    if (!text) {
+      setStatus({ ok: false, msg: '导出失败：槽位不存在或存档无法读取' });
+      return;
+    }
+    const info = saves[slot];
+    const ok = downloadTextFile(
+      `tokshop-save-slot${slot}-day${info?.day ?? '?'}-${fileStamp()}.json`,
+      text,
+    );
+    setStatus({
+      ok,
+      msg: ok ? `已导出槽位 ${slot} 的存档文件` : '导出失败：无法创建下载文件',
+    });
+  };
+
+  const handlePickImport = (slot: number) => {
+    setImportSlot(slot);
+    fileInputRef.current?.click();
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    const slot = importSlot;
+    e.target.value = '';
+    if (!file || slot === null) return;
+    setBusy(true);
+    try {
+      const text = await file.text();
+      const result = await importSaveText(slot, text);
+      setStatus({ ok: result.ok, msg: result.message });
+      await refresh();
+    } catch {
+      setStatus({ ok: false, msg: '导入失败：读取存档文件出错' });
+    } finally {
+      setBusy(false);
+      setImportSlot(null);
+    }
   };
 
   const fmtTime = (ts: number) =>
@@ -99,7 +151,7 @@ export const SaveLoadPanel: React.FC<Props> = ({ onClose }) => {
           />
         )}
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {!isAuto && (
             <Button variant="primary" size="sm" disabled={busy} onClick={() => handleSave(slot)}>
               保存
@@ -108,6 +160,14 @@ export const SaveLoadPanel: React.FC<Props> = ({ onClose }) => {
           <Button variant="secondary" size="sm" disabled={busy || !info} onClick={() => handleLoad(slot)}>
             读取
           </Button>
+          <Button variant="secondary" size="sm" disabled={busy || !info} onClick={() => handleExport(slot)}>
+            导出
+          </Button>
+          {!isAuto && (
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => handlePickImport(slot)}>
+              导入
+            </Button>
+          )}
           {!isAuto && (
             <Button variant="ghost" size="sm" disabled={busy || !info} onClick={() => handleDelete(slot)}>
               删除
@@ -122,7 +182,16 @@ export const SaveLoadPanel: React.FC<Props> = ({ onClose }) => {
     <Panel title="💾 存档管理" onClose={onClose}>
       <p className="text-xs text-slate-500 mb-4">
         游戏每日自动存档（自动档）。你也可手动保存多个槽位，随时读取继续经营。
+        纯本机存档在清理浏览器数据后会丢失，建议定期用「导出」保存 JSON 备份；「导入」会覆盖目标槽位。
       </p>
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".json,application/json"
+        className="hidden"
+        onChange={handleImportFile}
+      />
 
       <div className="space-y-3">
         {renderSlot(0, '🔄 自动存档', true)}

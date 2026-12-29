@@ -64,6 +64,7 @@
 | [Round 27：P1 故事回访 / 区域章节 / 身份结局](playtest/PLAYTEST_ROUND27_P1_STORY_CHAPTERS_2026-12-28.md) | 2026-12-28 | 剧情选择 3~5 天后回访 + 修复 processor 通知覆盖 + 三地区变三章节/独立目标 + 身份×区域专属结局；398 测试 + 17 项模拟 |
 | [Round 28：P2 关系信任由经营行为累计 / 结局图鉴](playtest/PLAYTEST_ROUND28_P2_RELATION_GALLERY_2026-12-28.md) | 2026-12-28 | 关系信任由出单/履约/好评差评/健康经营累计；修复 inner_support 不可达；结局图鉴 3×3 本地持久化；407 测试 + 17 项模拟 |
 | [Round 29：3D 场景可见 / 面板关闭不拦截点击](playtest/PLAYTEST_ROUND29_3D_SCENE_AND_PANEL_BLOCK_2026-12-28.md) | 2026-12-28 | 修复 3D 相机未对准 + 灯光过暗；OrbitControls 拖拽旋转/缩放；修复关闭面板后透明层拦截全部点击；打包台可点进物流；新增区域/身份抽样标定；407 测试 + 18 项模拟 |
+| [Round 30：存档备份 / 持久化 / 诊断导出](playtest/PLAYTEST_ROUND30_SAVE_BACKUP_TELEMETRY_2026-12-29.md) | 2026-12-29 | 修复 relationProgress 存档遗漏；存档导出/导入 JSON；申请持久化存储；新增关键漏斗埋点与本地诊断导出；416 测试 + 18 项模拟 |
 
 > ⚠️ 全部试玩为 **AI 自评**，无真人样本；不同轮次配置不同，数字不可横比。
 

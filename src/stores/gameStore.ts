@@ -81,6 +81,7 @@ import { nextCooldownDay } from '../game/engine/StoryEngine';
 import { isShopOpen, getRequiredCertIds, getMissingCerts } from '../game/systems/OpeningSystem';
 import { generateInitialState, type NewGameOptions } from '../game/stateFactory';
 import { fxBus } from '../game/fxBus';
+import { track } from '../utils/telemetry';
 import type { GameEvent, GamePhase } from '../game/types';
 
 /**
@@ -181,7 +182,7 @@ interface GameStore extends GameState {
 
 /** 从 store 摘出纯数据字段：store 混有 action 函数，整体序列化（IndexedDB）/参与每日结算会携带函数。
  *  - 存档与 runDay 入参都走这里，避免函数混入状态（曾导致 autosave 持续 DataCloneError 静默失败） */
-function pickGameState(store: GameState): GameState {
+export function pickGameState(store: GameState): GameState {
   return {
     player: store.player,
     inventory: store.inventory,
@@ -227,11 +228,16 @@ function pickGameState(store: GameState): GameState {
     storyFlags: store.storyFlags ?? {},
     storyLog: store.storyLog ?? [],
     relations: store.relations ?? createInitialRelations(),
+    relationProgress: store.relationProgress ?? {},
     pact: store.pact,
+    // endReason 不持久化：读档统一回到 playing，避免把已结束对局恢复成无法操作的状态
     activeRules: store.activeRules ?? [],
     upcoming: store.upcoming,
   };
 }
+
+/** 每局只记一次“首笔回款”埋点（不写入存档，避免污染 GameState） */
+let trackedFirstPayment = false;
 
 export const useGameStore = create<GameStore>((set, get) => ({
   ...generateInitialState(),
@@ -244,6 +250,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     state.gameSpeed = '1x';
     const identity = IDENTITIES[(opts?.identityId ?? 'entrepreneur') as IdentityId];
     const region = getRegionConfig(state.player.currentRegion);
+    trackedFirstPayment = false;
     state.notifications = [{
       id: 'welcome',
       title: `欢迎，${identity.name}！`,
@@ -264,6 +271,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
       activeScene: 'office',
       activeEvent: null,
       endReason: undefined,
+    });
+    track('run_start', 0, {
+      identityId: state.identityId ?? 'entrepreneur',
+      difficultyId: state.difficultyId ?? 'easy',
+      region: state.player.currentRegion,
     });
   },
 
@@ -1021,6 +1033,17 @@ function advanceOneDay(
     ? `主要扣分来源：${healthReasons.join('；')}。请先处理逾期事项。`
     : '建议：立即处理所有逾期订单，回复差评提升声誉。';
 
+  if (ctx.paymentReceived > 0 && !trackedFirstPayment) {
+    trackedFirstPayment = true;
+    track('first_payment', day, { amount: Math.round(ctx.paymentReceived) });
+  }
+  if (day === 7) {
+    track('day_7', day, {
+      difficultyId: ctx.state.difficultyId ?? 'easy',
+      gold: Math.round(ctx.state.player.gold),
+    });
+  }
+
   if (player.healthScore < prevHealth) {
     if (player.healthScore < 2.0 && prevHealth >= 2.0) {
       fxBus.emit('bad', '⚠️ 健康分危急');
@@ -1186,6 +1209,7 @@ function advanceOneDay(
   // 必出剧情 = 当前已触发的幕分叉/收束/终局节点。
   if (nextState.player.gold <= BANKRUPTCY_THRESHOLD) {
     persistDay(nextState);
+    track('game_end', day, { reason: 'bankrupt', day, level: nextState.player.shopLevel, netWorth: Math.round(netWorth) });
     set({ ...nextState, gamePhase: 'gameOver', endReason: 'bankrupt' });
     return;
   }
@@ -1194,6 +1218,7 @@ function advanceOneDay(
     fxBus.emit('bad', '🚫 健康分归零，平台关店');
     audioManager.playSfx('warning');
     persistDay({ ...nextState, endReason: 'healthZero' });
+    track('game_end', day, { reason: 'healthZero', day, level: nextState.player.shopLevel, netWorth: Math.round(netWorth) });
     set({ ...nextState, gamePhase: 'gameOver', endReason: 'healthZero' });
     return;
   }
@@ -1216,6 +1241,7 @@ function advanceOneDay(
     fxBus.emit('victory', '🏆 通关达成！');
     audioManager.playSfx('victory');
     persistDay({ ...nextState, endReason: 'victory' });
+    track('game_end', day, { reason: 'victory', day, level: nextState.player.shopLevel, netWorth: Math.round(netWorth) });
     set({ ...nextState, endReason: 'victory' });
     setTimeout(() => set({ gamePhase: 'victory' }), 200);
     return;
@@ -1224,6 +1250,7 @@ function advanceOneDay(
   if (nextState.goal && !goalAchieved && nextState.player.day > nextState.goal.day) {
     fxBus.emit('bad', '⌛ 超期');
     persistDay(nextState);
+    track('game_end', day, { reason: 'deadline', day, level: nextState.player.shopLevel, netWorth: Math.round(netWorth) });
     set({ ...nextState, gamePhase: 'gameOver', endReason: 'deadline' });
     return;
   }

@@ -49,6 +49,8 @@ import { FxLayer } from '../fx/FxLayer';
 import { storage } from '../../utils/storage';
 import type { GameSettings } from '../../utils/storage';
 import { audioManager } from '../../utils/audio';
+import { buildTelemetryReport } from '../../utils/telemetry';
+import { downloadTextFile, fileStamp } from '../../utils/download';
 import { deriveMainQuest } from '../../game/systems/MainQuest';
 import { canUpgrade, getUpgradeRequirement } from '../../game/systems/ShopSystem';
 import { analyzeStock } from '../../game/systems/StockAlert';
@@ -74,6 +76,7 @@ export const GameScreen: React.FC = () => {
 
   // 音频设置：本地状态 + 持久化 + 实时应用到 AudioManager
   const [settings, setSettings] = useState<GameSettings>(storage.getSettings());
+  const [diagnosticMsg, setDiagnosticMsg] = useState<string | null>(null);
   const updateSettings = (patch: Partial<GameSettings>) => {
     const next = { ...settings, ...patch };
     setSettings(next);
@@ -212,6 +215,29 @@ export const GameScreen: React.FC = () => {
             >
               打开存档管理
             </button>
+          </div>
+
+          {/* 本地诊断数据 */}
+          <div className="space-y-2 pt-3 border-t border-slate-700/40">
+            <h4 className="text-sm font-semibold text-slate-300">📋 反馈与诊断</h4>
+            <p className="text-xs text-slate-500">
+              导出本机记录的功能使用与关键节点事件（不含账号、支付等个人信息），可附在问题反馈里。
+            </p>
+            <button
+              onClick={() => {
+                const ok = downloadTextFile(
+                  `tokshop-diagnostics-${fileStamp()}.json`,
+                  buildTelemetryReport(),
+                );
+                setDiagnosticMsg(ok ? '已导出诊断数据文件' : '导出失败：当前环境不支持下载');
+              }}
+              className="w-full rounded-xl border border-slate-600 px-3 py-2 text-sm text-slate-200 cursor-pointer transition-colors hover:border-purple-400 hover:text-purple-200"
+            >
+              导出本地诊断数据
+            </button>
+            {diagnosticMsg && (
+              <p className="text-xs text-slate-400">{diagnosticMsg}</p>
+            )}
           </div>
 
           <div className="text-xs text-slate-600 pt-2 text-center">
