@@ -29,6 +29,7 @@
 | [Round 28：P2 关系信任由经营行为累计 / 结局图鉴](PLAYTEST_ROUND28_P2_RELATION_GALLERY_2026-12-28.md) | 2026-12-28 | 最新工作区；P2 关系线补全 + 跨局收集 | 407 项测试 + 17 项模拟 | 供应商/平台/买家/家人朋友信任由出单、履约、好评差评、健康经营累计；修复 inner_support 永远不可达；首次越过 30 提示解锁剧情；结局图鉴 3×3 本机持久化；标定不变 |
 | [Round 29：3D 场景可见 / 面板关闭不拦截点击](PLAYTEST_ROUND29_3D_SCENE_AND_PANEL_BLOCK_2026-12-28.md) | 2026-12-28 | 最新工作区；P0 推荐新手局 + 浏览器实玩 | 407 项测试 + 18 项模拟 | 修复 3D 相机未 lookAt + 灯光过暗导致办公室几乎不可见；加 OrbitControls 实现拖拽旋转/滚轮缩放；修复 AnimatePresence 关闭面板后透明层残留拦截全部点击；打包台整组可点进物流；新增 10 组区域/身份抽样标定；标定不变 |
 | [Round 30：三视角复盘后的 P0（存档备份 / 持久化 / 诊断导出）](PLAYTEST_ROUND30_SAVE_BACKUP_TELEMETRY_2026-12-29.md) | 2026-12-29 | 最新工作区；推荐新手局 + 浏览器实玩 | 416 项测试 + 18 项模拟 | 修复 pickGameState 漏存 relationProgress；存档导出/导入 JSON（含迁移与校验）；申请持久化存储；新增 run_start/day_7/first_payment/game_end 埋点与本地诊断数据导出；标定不变 |
+| [Round 31：P1 首屏瘦身与 3D 场景降级](PLAYTEST_ROUND31_LAZY_PANELS_WEBGL_FALLBACK_2026-12-29.md) | 2026-12-29 | 最新工作区；推荐新手局 + 浏览器实玩 | 417 项测试 + 18 项模拟 | 21 个二级面板改为 lazy + Suspense，首屏 index gzip 167.56→147.50 KB；WebGL 不可用/渲染异常时显示 2D 快捷入口；新增 GameScene 降级测试；标定不变 |
 
 **R12 的结论**：R11 的主要问题基本修复，"修复验收通过"；但仍有四条结构性问题——
 

@@ -6,8 +6,8 @@ import { useGameLoop } from '../../hooks/useGameLoop';
 // 3D 场景按需加载：把 three / @react-three 从首屏关键路径上挪走
 const GameScene = lazy(() => import('../scene/GameScene').then((m) => ({ default: m.GameScene })));
 
-// P0 教学层三个面板按需加载：它们含较多教学文案（尤其参数对照表约 8KB），
-// 但玩家不是每次进游戏都会打开，放在首屏包里只会把 index 撑大。
+// 二级面板全部按需加载：只有 DashboardPanel 是开局默认面板保留在首屏，
+// 其余面板（含 461 行的 ListingPanel）打开时再下载，降低首屏 JS 体积。
 const FlowMapPanel = lazy(() => import('../panels/FlowMapPanel').then((m) => ({ default: m.FlowMapPanel })));
 const UnitEconomicsPanel = lazy(() =>
   import('../panels/UnitEconomicsPanel').then((m) => ({ default: m.UnitEconomicsPanel })),
@@ -18,28 +18,33 @@ const EndReportPanel = lazy(() =>
 const BenchmarkPanel = lazy(() =>
   import('../panels/BenchmarkPanel').then((m) => ({ default: m.BenchmarkPanel })),
 );
+const SourcingPanel = lazy(() => import('../panels/SourcingPanel').then((m) => ({ default: m.SourcingPanel })));
+const OrderPanel = lazy(() => import('../panels/OrderPanel').then((m) => ({ default: m.OrderPanel })));
+const LogisticsPanel = lazy(() => import('../panels/LogisticsPanel').then((m) => ({ default: m.LogisticsPanel })));
+const FinancePanel = lazy(() => import('../panels/FinancePanel').then((m) => ({ default: m.FinancePanel })));
+const ShopPanel = lazy(() => import('../panels/ShopPanel').then((m) => ({ default: m.ShopPanel })));
+const TalentHubPanel = lazy(() => import('../panels/TalentHubPanel').then((m) => ({ default: m.TalentHubPanel })));
+const TaxPanel = lazy(() => import('../panels/TaxPanel').then((m) => ({ default: m.TaxPanel })));
+const EmployeePanel = lazy(() => import('../panels/EmployeePanel').then((m) => ({ default: m.EmployeePanel })));
+const LoanPanel = lazy(() => import('../panels/LoanPanel').then((m) => ({ default: m.LoanPanel })));
+const MarketingPanel = lazy(() => import('../panels/MarketingPanel').then((m) => ({ default: m.MarketingPanel })));
+const CarrierPanel = lazy(() => import('../panels/CarrierPanel').then((m) => ({ default: m.CarrierPanel })));
+const ListingPanel = lazy(() => import('../panels/ListingPanel').then((m) => ({ default: m.ListingPanel })));
+const MarketResearchPanel = lazy(() =>
+  import('../panels/MarketResearchPanel').then((m) => ({ default: m.MarketResearchPanel })),
+);
+const CustomerInteractionPanel = lazy(() =>
+  import('../panels/CustomerInteractionPanel').then((m) => ({ default: m.CustomerInteractionPanel })),
+);
+const CompliancePanel = lazy(() => import('../panels/CompliancePanel').then((m) => ({ default: m.CompliancePanel })));
+const AchievementPanel = lazy(() => import('../panels/AchievementPanel').then((m) => ({ default: m.AchievementPanel })));
+const DataPanel = lazy(() => import('../panels/DataPanel').then((m) => ({ default: m.DataPanel })));
+const SaveLoadPanel = lazy(() => import('../panels/SaveLoadPanel').then((m) => ({ default: m.SaveLoadPanel })));
+
 import { TopBar } from '../hud/TopBar';
 import { BottomNav } from '../hud/BottomNav';
 import { NotificationToast } from '../hud/NotificationToast';
 import { DashboardPanel } from '../panels/DashboardPanel';
-import { SourcingPanel } from '../panels/SourcingPanel';
-import { OrderPanel } from '../panels/OrderPanel';
-import { LogisticsPanel } from '../panels/LogisticsPanel';
-import { FinancePanel } from '../panels/FinancePanel';
-import { ShopPanel } from '../panels/ShopPanel';
-import { TalentHubPanel } from '../panels/TalentHubPanel';
-import { TaxPanel } from '../panels/TaxPanel';
-import { EmployeePanel } from '../panels/EmployeePanel';
-import { LoanPanel } from '../panels/LoanPanel';
-import { MarketingPanel } from '../panels/MarketingPanel';
-import { CarrierPanel } from '../panels/CarrierPanel';
-import { ListingPanel } from '../panels/ListingPanel';
-import { MarketResearchPanel } from '../panels/MarketResearchPanel';
-import { CustomerInteractionPanel } from '../panels/CustomerInteractionPanel';
-import { CompliancePanel } from '../panels/CompliancePanel';
-import { AchievementPanel } from '../panels/AchievementPanel';
-import { DataPanel } from '../panels/DataPanel';
-import { SaveLoadPanel } from '../panels/SaveLoadPanel';
 import { Modal } from '../ui/Modal';
 import { ClickableCard } from '../ui/ClickableCard';
 import { OnboardingModal } from './OnboardingModal';
@@ -165,7 +170,15 @@ export const GameScreen: React.FC = () => {
       {activePanel && (
         <div className="absolute inset-0 z-30 flex items-start justify-center pb-28 pt-16 pointer-events-none">
           <div className="pointer-events-auto mx-4 max-h-full w-full max-w-4xl overflow-y-auto pb-2">
-            {renderPanel()}
+            <Suspense
+              fallback={
+                <div className="surface-card p-6 text-center text-sm text-slate-400">
+                  正在打开面板…
+                </div>
+              }
+            >
+              {renderPanel()}
+            </Suspense>
           </div>
         </div>
       )}
