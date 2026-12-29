@@ -3,12 +3,13 @@ import { useGameStore } from '../../stores/gameStore';
 import { SaveSystem } from '../../game/systems/SaveSystem';
 import { Button } from '../ui/Button';
 import { IDENTITIES } from '../../game/data/identities';
+import { getIdentityRule } from '../../game/data/identityRules';
 import { getGoalForConfig } from '../../game/data/goals';
 import { getRegionChapter } from '../../game/data/regionChapters';
 import type { IdentityId, DifficultyId, RegionId } from '../../game/types';
 
 const IDENTITY_CARDS: Record<string, { icon: string; color: string; tags: string[] }> = {
-  entrepreneur: { icon: '🚀', color: 'from-purple-500/20 to-orange-500/10', tags: ['$7k启动金', 'Lv.2起步', '自带营业执照'] },
+  entrepreneur: { icon: '🚀', color: 'from-purple-500/20 to-orange-500/10', tags: ['自有$7k', '+$3k启动贷', 'Lv.2起步', '营业执照'] },
   veteran: { icon: '🏭', color: 'from-cyan-500/20 to-blue-500/10', tags: ['$5k启动金', '采购9折', '海关已备案'] },
   student: { icon: '🎓', color: 'from-emerald-500/20 to-teal-500/10', tags: ['$3.5k启动金', 'Lv.1起步', '达人合作+20%'] },
 };
@@ -83,6 +84,10 @@ export const MainMenu: React.FC = () => {
 
   const goal = getGoalForConfig(selDifficulty, selRegion);
   const chapter = getRegionChapter(selRegion);
+  const recommendedIdentity = IDENTITIES.entrepreneur;
+  const recommendedOwnCash = Math.round(recommendedIdentity.startGold * 1.3);
+  const recommendedLoan = recommendedIdentity.loan;
+  const recommendedTotalCash = recommendedOwnCash + (recommendedLoan?.amount ?? 0);
 
   // ===== 设置页 =====
   if (step === 'setup') {
@@ -106,7 +111,9 @@ export const MainMenu: React.FC = () => {
                   这里免税、无强制办证、客单价低，照建议价卖就能先赚到第一笔钱。
                 </p>
                 <ul className="mt-3 space-y-1 text-[11px] text-slate-400">
-                  <li>• 启动资金 ${Math.round(IDENTITIES.entrepreneur.startGold * 1.3).toLocaleString()} · Lv.{IDENTITIES.entrepreneur.startShopLevel} 起步</li>
+                  <li>
+                    • 开局现金 ${recommendedTotalCash.toLocaleString()}（自有 ${recommendedOwnCash.toLocaleString()} + 启动贷款 ${(recommendedLoan?.amount ?? 0).toLocaleString()}；Day {recommendedLoan?.dueInDays} 应还 ${(recommendedLoan?.repay ?? 0).toLocaleString()}）· Lv.{recommendedIdentity.startShopLevel} 起步
+                  </li>
                   <li>• 商品默认按「可盈利建议价」上架，首单不先亏</li>
                   <li>• 只展示当前需要的功能，其余随主线逐步解锁</li>
                 </ul>
@@ -136,6 +143,7 @@ export const MainMenu: React.FC = () => {
             <div className="grid grid-cols-1 gap-3">
               {(Object.keys(IDENTITIES) as IdentityId[]).map(id => {
                 const card = IDENTITY_CARDS[id];
+                const rule = getIdentityRule(id);
                 const active = selIdentity === id;
                 return (
                   <button
@@ -149,13 +157,19 @@ export const MainMenu: React.FC = () => {
                   >
                     <div className="flex items-center gap-3">
                       <span className="text-3xl">{card.icon}</span>
-                      <div className="flex-1">
+                      <div className="flex-1 min-w-0">
                         <span className="font-bold text-slate-100">{IDENTITIES[id].name}</span>
-                        <div className="flex gap-2 mt-1">
+                        <div className="flex flex-wrap gap-2 mt-1">
                           {card.tags.map(t => (
                             <span key={t} className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800/60 text-slate-400">{t}</span>
                           ))}
                         </div>
+                        <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500">
+                          {rule.title} · {rule.tagline}
+                        </p>
+                        {active && (
+                          <p className="mt-1 text-[11px] leading-relaxed text-slate-400">{rule.rule}。</p>
+                        )}
                       </div>
                       {active && <span className="text-purple-400 text-lg">✓</span>}
                     </div>

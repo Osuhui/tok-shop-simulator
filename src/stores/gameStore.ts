@@ -18,7 +18,6 @@ import type {
   CarrierId,
   GameCommand,
 } from '../game/types';
-import { createInitialRelations } from '../game/types';
 import { GameLoop } from '../game/engine/GameLoop';
 import { SourcingSystem, purchaseDiscount } from '../game/systems/SourcingSystem';
 import { getActiveBuffMults, conductResearch as conductResearchFn } from '../game/systems/MarketResearchSystem';
@@ -54,11 +53,13 @@ import { selectCarrier as selectCarrierFn } from '../game/systems/CarriersSystem
 import { addCash, ledgerForDay, round2, summarizeLedger } from '../game/engine/cash';
 import { applySaleProceeds } from '../game/systems/FinanceSystem';
 import { IDENTITIES } from '../game/data/identities';
+import { getIdentityRule } from '../game/data/identityRules';
 import { OPENING_CHAIN_ID } from '../game/data/storyChains';
 import { ACHIEVEMENTS } from '../game/data/achievements';
 import { CERT_DEFINITION_MAP } from '../game/data/certificates';
 import { SaveSystem } from '../game/systems/SaveSystem';
-import { createInitialMetricsHistory, refreshDailyMetrics } from '../game/systems/MetricsSystem';
+import { refreshDailyMetrics } from '../game/systems/MetricsSystem';
+import { pickGameState } from '../game/systems/StateSnapshot';
 import { audioManager } from '../utils/audio';
 import { getProduct } from '../game/data/products';
 import { getInfluencer } from '../game/data/influencers';
@@ -177,64 +178,7 @@ interface GameStore extends GameState {
   dismissEvent: () => void;
 }
 
-// 开局状态构造的唯一实现在 game/stateFactory.ts；此处不再重复维护一份，
-// 避免"新增 GameState 字段只改了 store、忘了改测试/存档"的漏同步问题。
-
-/** 从 store 摘出纯数据字段：store 混有 action 函数，整体序列化（IndexedDB）/参与每日结算会携带函数。
- *  - 存档与 runDay 入参都走这里，避免函数混入状态（曾导致 autosave 持续 DataCloneError 静默失败） */
-export function pickGameState(store: GameState): GameState {
-  return {
-    player: store.player,
-    inventory: store.inventory,
-    orders: store.orders,
-    influencers: store.influencers,
-    notifications: store.notifications,
-    gameSpeed: store.gameSpeed,
-    gamePhase: store.gamePhase,
-    activePanel: store.activePanel,
-    activeScene: store.activeScene,
-    todayRevenue: store.todayRevenue,
-    todayExpenses: store.todayExpenses,
-    todayOrdersCount: store.todayOrdersCount,
-    eventCooldowns: store.eventCooldowns,
-    certificates: store.certificates,
-    competitors: store.competitors,
-    competitionPressure: store.competitionPressure,
-    employees: store.employees,
-    tax: store.tax,
-    campaigns: store.campaigns,
-    promotions: store.promotions ?? [],
-    marketInsights: store.marketInsights ?? [],
-    insightBuffs: store.insightBuffs ?? [],
-    loans: store.loans,
-    reviews: store.reviews,
-    carrierId: store.carrierId,
-    season: store.season,
-    hotCategories: store.hotCategories,
-    identityId: store.identityId,
-    difficultyId: store.difficultyId,
-    mainCategory: store.mainCategory,
-    goal: store.goal,
-    activeChainId: store.activeChainId,
-    netWorthHistory: store.netWorthHistory,
-    onboardingRewardClaimed: store.onboardingRewardClaimed,
-    lastInventoryWarning: store.lastInventoryWarning,
-    achievements: store.achievements,
-    metricsHistory: store.metricsHistory ?? createInitialMetricsHistory(),
-    cashLedger: store.cashLedger ?? [],
-    cashTotal: store.cashTotal ?? 0,
-    workflowFlags: store.workflowFlags ?? {},
-    // 故事线字段
-    storyFlags: store.storyFlags ?? {},
-    storyLog: store.storyLog ?? [],
-    relations: store.relations ?? createInitialRelations(),
-    relationProgress: store.relationProgress ?? {},
-    pact: store.pact,
-    // endReason 不持久化：读档统一回到 playing，避免把已结束对局恢复成无法操作的状态
-    activeRules: store.activeRules ?? [],
-    upcoming: store.upcoming,
-  };
-}
+// 开局状态构造的唯一实现在 game/stateFactory.ts；存档快照在 systems/StateSnapshot.ts。
 
 /** 每局只记一次“首笔回款”埋点（不写入存档，避免污染 GameState） */
 let trackedFirstPayment = false;
@@ -250,6 +194,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     state.gameSpeed = '1x';
     const identity = IDENTITIES[(opts?.identityId ?? 'entrepreneur') as IdentityId];
     const region = getRegionConfig(state.player.currentRegion);
+    const identityRule = getIdentityRule(identity.id);
     trackedFirstPayment = false;
     state.notifications = [{
       id: 'welcome',
@@ -258,7 +203,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         getRequiredCertIds(state.difficultyId).length > 0
           ? '当前难度需要先到「办证」办齐开业证件，开业后才能上架接单！'
           : '打开"选品"采购商品，在"上架"中编辑标题，等待订单后去"物流"发货！'
-      }`,
+      } 身份规则「${identityRule.title}」：${identityRule.rule}。`,
       type: 'info',
       timestamp: Date.now(),
       day: 0,

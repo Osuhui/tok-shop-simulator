@@ -24,7 +24,7 @@ import {
   CURRENT_VERSION,
 } from './SaveSystem';
 import { generateInitialState } from '../stateFactory';
-import { pickGameState } from '../../stores/gameStore';
+import { pickGameState } from '../systems/StateSnapshot';
 
 describe('存档备份导入导出', () => {
   beforeEach(() => {

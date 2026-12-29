@@ -66,6 +66,7 @@
 | [Round 29：3D 场景可见 / 面板关闭不拦截点击](playtest/PLAYTEST_ROUND29_3D_SCENE_AND_PANEL_BLOCK_2026-12-28.md) | 2026-12-28 | 修复 3D 相机未对准 + 灯光过暗；OrbitControls 拖拽旋转/缩放；修复关闭面板后透明层拦截全部点击；打包台可点进物流；新增区域/身份抽样标定；407 测试 + 18 项模拟 |
 | [Round 30：存档备份 / 持久化 / 诊断导出](playtest/PLAYTEST_ROUND30_SAVE_BACKUP_TELEMETRY_2026-12-29.md) | 2026-12-29 | 修复 relationProgress 存档遗漏；存档导出/导入 JSON；申请持久化存储；新增关键漏斗埋点与本地诊断导出；416 测试 + 18 项模拟 |
 | [Round 31：P1 首屏瘦身与 3D 降级](playtest/PLAYTEST_ROUND31_LAZY_PANELS_WEBGL_FALLBACK_2026-12-29.md) | 2026-12-29 | 21 个二级面板 lazy 按需加载（index gzip -20KB）；WebGL 不可用/异常时 2D 快捷入口降级；417 测试 + 18 项模拟 |
+| [Round 32：身份规则 / 净资产口径 / 存档快照](playtest/PLAYTEST_ROUND32_IDENTITY_RULES_NETWORTH_2026-12-29.md) | 2026-12-29 | 身份规则从配置派生并展示启动贷款；看板改用共享 computeNetWorth 修正口径；pickGameState 抽到 StateSnapshot；420 测试 + 18 项模拟 |
 
 > ⚠️ 全部试玩为 **AI 自评**，无真人样本；不同轮次配置不同，数字不可横比。
 

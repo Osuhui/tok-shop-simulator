@@ -1,5 +1,5 @@
-import type { GameState, AchievementDef } from '../types';
-import { getProduct } from './products';
+import type { AchievementDef } from '../types';
+import { computeNetWorth } from '../engine/valuation';
 
 /** 全部成就定义（纯观测：condition 只读 state，不改写任何经济字段） */
 export const ACHIEVEMENTS: AchievementDef[] = [
@@ -108,18 +108,4 @@ export const ACHIEVEMENT_MAP: Record<string, AchievementDef> = Object.fromEntrie
   ACHIEVEMENTS.map((a) => [a.id, a]),
 );
 
-/** 净资产：gold + 库存可变现估值 − 未还贷款（与 gameStore 通关判定口径一致） */
-export function computeNetWorth(state: GameState): number {
-  const invValue = state.inventory.reduce(
-    (sum, it) => {
-      // 使用库存售价（可变现价值），而非成本价
-      // 若未设定售价，回退到商品基础价
-      const product = getProduct(it.productId);
-      const sellingPrice = it.sellingPrice ?? product?.basePrice ?? 0;
-      return sum + sellingPrice * it.quantity;
-    },
-    0,
-  );
-  const debt = state.loans.reduce((sum, l) => sum + l.repayAmount, 0);
-  return Math.round((state.player.gold + invValue - debt) * 100) / 100;
-}
+

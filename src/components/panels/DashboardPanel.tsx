@@ -5,7 +5,8 @@ import { useCashToday } from '../../hooks/useCashToday';
 import { ONBOARDING_STEPS } from '../onboardingSteps';
 import { formatGold, formatDay, formatNumber } from '../../utils/format';
 import { REGIONS } from '../../game/data/regions';
-import { getProduct } from '../../game/data/products';
+import { computeNetWorth } from '../../game/engine/valuation';
+import { getIdentityRule } from '../../game/data/identityRules';
 import { KPI_GLOSSARY } from '../../game/data/glossary';
 import { KpiCard, OnboardStep } from './dashboard/widgets';
 import { MainQuestCard } from './dashboard/MainQuestCard';
@@ -44,6 +45,7 @@ export const DashboardPanel: React.FC<Props> = ({ onClose }) => {
   const workflowFlags = useGameStore((s) => s.workflowFlags);
   const storyFlags = useGameStore((s) => s.storyFlags);
   const storyLog = useGameStore((s) => s.storyLog);
+  const identityId = useGameStore((s) => s.identityId);
   const applyAllOpeningCerts = useGameStore((s) => s.applyAllOpeningCerts);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
   const summary = useCashToday();
@@ -80,14 +82,10 @@ export const DashboardPanel: React.FC<Props> = ({ onClose }) => {
   const shippedOrders = orders.filter((o) => o.status === 'shipped' || o.status === 'inTransit').length;
   const region = REGIONS[player.currentRegion];
 
-  const invValue = inventory.reduce((sum, it) => {
-    // 使用库存售价（可变现价值），而非成本价
-    const product = getProduct(it.productId);
-    const sellingPrice = it.sellingPrice ?? product?.basePrice ?? 0;
-    return sum + sellingPrice * it.quantity;
-  }, 0);
-  const debt = loans.reduce((sum, l) => sum + l.repayAmount, 0);
-  const netWorth = Math.round((player.gold + invValue - debt) * 100) / 100;
+  // 净资产只走 engine/valuation 的 computeNetWorth，与通关判定/报表保持同一口径；
+  // 在途应收要等回款才进入现金，不在净资产里提前计入。
+  const netWorth = computeNetWorth({ player, inventory, loans });
+  const identityRule = identityId ? getIdentityRule(identityId) : null;
 
   const unlistedCount = inventory.filter((i) => i.quantity > 0 && !(i.isListed ?? false)).length;
   const doneById: Record<string, boolean> = {
@@ -160,7 +158,10 @@ export const DashboardPanel: React.FC<Props> = ({ onClose }) => {
       {/* 净资产口径常显：让玩家知道“现金”不等于“资产”，目标看的是净资产 */}
       <div className="glass-panel mb-4 flex flex-wrap items-center justify-between gap-2 border-emerald-500/25 bg-emerald-500/5 p-3 text-xs">
         <span className="text-emerald-300">
-          📊 净资产 <b>${netWorth.toFixed(2)}</b>（现金 + 货值 + 在途应收 − 负债）
+          📊 净资产 <b>${netWorth.toFixed(2)}</b>（现金 + 货值 − 负债）
+          {receivables.totalAmount > 0 && (
+            <span className="text-slate-400">；在途应收 ${receivables.totalAmount.toFixed(2)} 回款后计入现金</span>
+          )}
         </span>
         {goal && (
           <span className="text-slate-400">
@@ -298,6 +299,14 @@ export const DashboardPanel: React.FC<Props> = ({ onClose }) => {
             onOpenCompliance={() => setActivePanel('compliance')}
             onApplyAll={applyAllOpeningCerts}
           />
+
+          {identityRule && (
+            <div className="glass-panel mb-4 border-cyan-500/20 bg-cyan-500/[0.03]">
+              <h4 className="text-sm font-bold text-cyan-300">🎭 身份规则 · {identityRule.title}</h4>
+              <p className="mt-1.5 text-xs leading-relaxed text-slate-300">{identityRule.rule}。</p>
+              <p className="mt-1 text-[11px] leading-relaxed text-slate-500">⚠️ {identityRule.watchout}</p>
+            </div>
+          )}
 
           {steps.some((s) => !s.done) && (
             <div className="glass-panel mb-4 border-purple-500/20">
