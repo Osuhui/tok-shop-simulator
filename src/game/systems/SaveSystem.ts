@@ -200,6 +200,7 @@ export function migrateState(raw: GameState): GameState {
     cashLedger: Array.isArray(raw.cashLedger) ? raw.cashLedger : [],
     cashTotal: typeof raw.cashTotal === 'number' ? raw.cashTotal : 0,
     goal: raw.goal ?? (raw.difficultyId ? getGoalForConfig(raw.difficultyId, raw.player?.currentRegion) : undefined),
+    runId: typeof raw.runId === 'string' ? raw.runId : undefined,
     netWorthHistory: raw.netWorthHistory ?? [],
     onboardingRewardClaimed: raw.onboardingRewardClaimed ?? false,
     lastInventoryWarning: raw.lastInventoryWarning ?? 0,

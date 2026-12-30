@@ -40,6 +40,7 @@ export function pickGameState(store: GameState): GameState {
     hotCategories: store.hotCategories,
     identityId: store.identityId,
     difficultyId: store.difficultyId,
+    runId: store.runId,
     mainCategory: store.mainCategory,
     goal: store.goal,
     activeChainId: store.activeChainId,

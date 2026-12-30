@@ -663,6 +663,8 @@ export interface GameState {
   hotCategories: ProductCategory[];         // 当季热门品类（趋势 / 季节驱动）
   identityId?: IdentityId;
   difficultyId?: DifficultyId;
+  /** 本局唯一 ID：用于跨局最佳纪录幂等去重，不进经济计算 */
+  runId?: string;
   mainCategory?: ProductCategory;
   goal?: GameGoal;                        // 当前档位的经营目标（用于进度展示与通关判定）
   activeChainId?: string;                 // 玩家当前身份绑定的剧情链（用于按序推进）

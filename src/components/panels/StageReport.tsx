@@ -16,6 +16,7 @@ import { getExpansionScore, getRelationAverage, judgePortrait } from './stagePor
 import { describeStoryChoice } from '../../game/data/storyChoiceLabels';
 import { ALL_STORY_NODES } from '../../game/data/storyNodes';
 import { recordUnlockedEnding } from '../../game/systems/EndingGallery';
+import { RunComparisonCard } from './RunComparisonCard';
 
 /** 提取三个转折点 */
 function getTurningPoints(storyLog: StoryLogEntry[]): StoryLogEntry[] {
@@ -149,6 +150,8 @@ export const StageReport: React.FC<StageReportProps> = ({ state, onContinue, onR
 
         {/* Content */}
         <div className="px-8 py-6 space-y-6">
+          <RunComparisonCard state={state} onRestart={onRestart} />
+
           {/* Section 0（P0-3）：数据归因——先讲"为什么"，再讲"你像谁" */}
           <section>
             <h3 className="text-lg font-semibold text-rose-400 mb-1">为什么是这个结果</h3>

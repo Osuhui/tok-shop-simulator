@@ -7,6 +7,7 @@ import { getIdentityRule } from '../../game/data/identityRules';
 import { getGoalForConfig } from '../../game/data/goals';
 import { getRegionChapter } from '../../game/data/regionChapters';
 import { PwaInstallButton } from '../PwaInstallButton';
+import { getBestRecord } from '../../game/systems/RunHistory';
 import type { IdentityId, DifficultyId, RegionId } from '../../game/types';
 
 const IDENTITY_CARDS: Record<string, { icon: string; color: string; tags: string[] }> = {
@@ -89,6 +90,7 @@ export const MainMenu: React.FC = () => {
   const recommendedOwnCash = Math.round(recommendedIdentity.startGold * 1.3);
   const recommendedLoan = recommendedIdentity.loan;
   const recommendedTotalCash = recommendedOwnCash + (recommendedLoan?.amount ?? 0);
+  const bestRecord = getBestRecord(selIdentity, selDifficulty, selRegion);
 
   // ===== 设置页 =====
   if (step === 'setup') {
@@ -124,6 +126,11 @@ export const MainMenu: React.FC = () => {
                 </div>
                 <div className="mt-3 rounded-lg bg-black/20 px-3 py-2 text-xs text-emerald-300">
                   🏁 {goal.label}
+                </div>
+                <div className="mt-2 rounded-lg bg-black/20 px-3 py-2 text-[11px] text-slate-400">
+                  {bestRecord
+                    ? `🏅 本机最佳：第 ${bestRecord.day} 天通关 · 净资产 $${Math.round(bestRecord.netWorth).toLocaleString()} · 评级 ${bestRecord.grade}`
+                    : '🏅 这套配置还没有通关纪录，跑出第一份成绩单吧。'}
                 </div>
               </div>
               <Button variant="primary" size="lg" className="w-full" onClick={handleStart}>
@@ -222,6 +229,11 @@ export const MainMenu: React.FC = () => {
           <div className="glass-panel mb-3 bg-gradient-to-r from-emerald-500/5 to-purple-500/5">
             <p className="text-xs text-slate-500 mb-1">🏁 本局目标</p>
             <p className="text-sm text-emerald-300 font-medium">{goal.label}</p>
+            <p className="mt-1.5 text-[11px] text-slate-400">
+              {bestRecord
+                ? `🏅 这套配置的本机最佳：第 ${bestRecord.day} 天通关 · 净资产 $${Math.round(bestRecord.netWorth).toLocaleString()} · 评级 ${bestRecord.grade}`
+                : '🏅 这套配置还没有通关纪录，跑出第一份成绩单吧。'}
+            </p>
           </div>
 
           {/* 区域章节：三个站点 = 三个经营课题 */}

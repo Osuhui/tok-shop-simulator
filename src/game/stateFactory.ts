@@ -138,6 +138,7 @@ export function generateInitialState(opts: NewGameOptions = {}): GameState {
     hotCategories: seasonForDay(0).hotCategories,
     identityId,
     difficultyId,
+    runId: `run-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     mainCategory: opts.mainCategory,
     goal,
     achievements: createInitialAchievements(),
