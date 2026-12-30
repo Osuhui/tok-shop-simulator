@@ -40,6 +40,17 @@ export type NewGameOptions = {
   mainCategory?: ProductCategory;
 };
 
+/**
+ * 本局唯一 ID：不能用 Math.random()。
+ * 无头标定会替换全局 Math.random 作为确定性随机源，stateFactory 里消耗一次随机数
+ * 会让后续全部模拟序列偏移，破坏 calibration.txt 基线（Round 36 的教训）。
+ */
+let runIdCounter = 0;
+function nextRunId(): string {
+  runIdCounter += 1;
+  return `run-${Date.now().toString(36)}-${runIdCounter.toString(36)}`;
+}
+
 export function generateInitialState(opts: NewGameOptions = {}): GameState {
   const identityId = opts.identityId ?? 'entrepreneur';
   const difficultyId = opts.difficultyId ?? 'normal';
@@ -138,7 +149,7 @@ export function generateInitialState(opts: NewGameOptions = {}): GameState {
     hotCategories: seasonForDay(0).hotCategories,
     identityId,
     difficultyId,
-    runId: `run-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    runId: nextRunId(),
     mainCategory: opts.mainCategory,
     goal,
     achievements: createInitialAchievements(),

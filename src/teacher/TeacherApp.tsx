@@ -7,6 +7,7 @@ import {
   reportPrimaryIssue,
   type StudentReport,
 } from '../shared/studentReport';
+import { buildTeachingBrief } from '../shared/teachingBrief';
 import { downloadTextFile, fileStamp } from '../utils/download';
 
 function reportKey(report: StudentReport): string {
@@ -40,6 +41,7 @@ export const TeacherApp = () => {
   const [query, setQuery] = useState('');
   const [resultFilter, setResultFilter] = useState<'all' | 'passed' | 'failed'>('all');
   const [dragOver, setDragOver] = useState(false);
+  const [briefMsg, setBriefMsg] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
 
   const importFiles = async (files: File[]) => {
@@ -100,6 +102,25 @@ export const TeacherApp = () => {
   }, [reports, query, resultFilter]);
 
   const aggregate = useMemo(() => aggregateReports(reports), [reports]);
+  const teachingBrief = useMemo(() => buildTeachingBrief(reports), [reports]);
+
+  const handleCopyBrief = async () => {
+    try {
+      await navigator.clipboard.writeText(teachingBrief.text);
+      setBriefMsg('已复制讲评提纲，可直接粘贴到教案或聊天窗口。');
+    } catch {
+      setBriefMsg('复制失败：请点「下载讲评提纲」保存为 .md 文件。');
+    }
+  };
+
+  const handleDownloadBrief = () => {
+    const ok = downloadTextFile(
+      `tokshop-teaching-brief-${fileStamp()}.md`,
+      teachingBrief.text,
+      'text/markdown;charset=utf-8',
+    );
+    setBriefMsg(ok ? '已下载讲评提纲（.md）' : '导出失败：当前环境不支持下载');
+  };
 
   const handleExportCsv = () => {
     const ok = downloadTextFile(
@@ -190,6 +211,7 @@ export const TeacherApp = () => {
                 setImportNote('');
                 setQuery('');
                 setResultFilter('all');
+                setBriefMsg('');
               }}
               disabled={reports.length === 0}
               className="rounded-xl border border-slate-700 px-4 py-2 text-sm text-slate-400 hover:border-rose-400 hover:text-rose-300 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
@@ -213,7 +235,7 @@ export const TeacherApp = () => {
           <ol className="mt-2 space-y-1.5 text-xs leading-relaxed text-slate-400 list-decimal list-inside">
             <li>学生完成一局后，在结算页点「导出成绩单」，可填昵称/班级码。</li>
             <li>老师把学生交来的 JSON 拖到左侧；同名同时间的重复文件会自动跳过。</li>
-            <li>用下方统计和表格讲评共性问题；需要登分时导出 CSV。</li>
+            <li>用下方统计、课堂讲评提纲和明细表讲评共性问题；需要登分时导出 CSV。</li>
           </ol>
           <p className="mt-3 rounded-lg bg-black/25 px-3 py-2 text-[11px] leading-relaxed text-slate-500">
             隐私说明：本页不联网、不保存到浏览器存储；关闭或刷新页面后数据清空。
@@ -269,6 +291,64 @@ export const TeacherApp = () => {
                 </ul>
               )}
             </div>
+          </div>
+
+          <div className="rounded-2xl border border-amber-400/25 bg-amber-400/[0.04] p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="text-sm font-semibold text-amber-200">🧑‍🏫 课堂讲评提纲</p>
+                <p className="mt-1 text-[11px] text-slate-500">按导入的成绩单现算，不含学生姓名；可复制或下载为 .md。</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  onClick={() => void handleCopyBrief()}
+                  className="rounded-xl bg-amber-500 hover:bg-amber-400 px-3 py-1.5 text-xs font-semibold text-slate-950 transition-colors cursor-pointer"
+                >
+                  复制讲评提纲
+                </button>
+                <button
+                  onClick={handleDownloadBrief}
+                  className="rounded-xl border border-slate-600 px-3 py-1.5 text-xs text-slate-200 hover:border-amber-300 hover:text-amber-200 transition-colors cursor-pointer"
+                >
+                  下载 .md
+                </button>
+              </div>
+            </div>
+            {briefMsg && <p className="mt-2 text-[11px] text-amber-200">{briefMsg}</p>}
+            <p className="mt-3 text-xs leading-relaxed text-slate-300">{teachingBrief.overview}</p>
+            {teachingBrief.topics.length > 0 ? (
+              <div className="mt-3 grid gap-2 md:grid-cols-3">
+                {teachingBrief.topics.map((topic, index) => (
+                  <div key={topic.id} className="rounded-xl border border-slate-700/60 bg-slate-900/45 p-3">
+                    <p className="text-xs font-semibold text-slate-100">
+                      {index + 1}. {topic.symptom}
+                    </p>
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      {topic.count} 人 · {Math.round(topic.share * 100)}%
+                      {topic.severity === 'critical' ? ' · 关键问题' : ''}
+                    </p>
+                    {topic.sampleRoot && (
+                      <p className="mt-2 text-[11px] leading-relaxed text-rose-200/90">根因：{topic.sampleRoot}</p>
+                    )}
+                    <p className="mt-2 text-[11px] leading-relaxed text-amber-200">
+                      课堂提问：{topic.boardPrompt}
+                    </p>
+                    <p className="mt-1.5 text-[11px] leading-relaxed text-slate-300">
+                      课堂练习：{topic.classAction}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="mt-3 text-xs text-emerald-300">
+                没有学生触发归因问题规则，建议把课堂重点放在优秀案例分享与下一条主线。
+              </p>
+            )}
+            {teachingBrief.closing && (
+              <p className="mt-3 rounded-lg bg-black/20 px-3 py-2 text-[11px] leading-relaxed text-slate-300">
+                📌 下一步：{teachingBrief.closing}
+              </p>
+            )}
           </div>
         </section>
       )}
