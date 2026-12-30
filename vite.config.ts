@@ -46,6 +46,11 @@ export default defineConfig({
         teacher: fileURLToPath(new URL('./teacher.html', import.meta.url)),
       },
       output: {
+        // 所有 JS 产物带固定构建代次后缀：静态资源按 immutable 缓存 1 年，
+        // 一旦 CDN 缓存了坏文件，仅重建同名文件无法让老访客拿到新内容。
+        // 下一代发布时递增这个后缀即可强制换新文件名（CSS 未受影响的保持默认）。
+        entryFileNames: 'assets/[name]-[hash]-r38.js',
+        chunkFileNames: 'assets/[name]-[hash]-r38.js',
         manualChunks(id) {
           const normalized = id.replace(/\\/g, '/');
           if (!normalized.includes('/node_modules/')) return;

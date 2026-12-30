@@ -295,7 +295,9 @@ const CSV_HEADERS = [
 
 function csvCell(value: string | number): string {
   const text = String(value);
-  if (/[",\r\n]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
+  // 用 split/join 而不是 /"/g：某些子路径反代会对 JS 做 `"/` 文本替换，
+  // 正则字面量会被改写成非法 flags，直接让整个模块解析失败（线上黑屏根因）。
+  if (/[",\r\n]/.test(text)) return `"${text.split('"').join('""')}"`;
   return text;
 }
 
