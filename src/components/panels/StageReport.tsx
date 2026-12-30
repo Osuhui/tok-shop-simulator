@@ -4,10 +4,12 @@
 // - 五轴画像：净资产、声誉、关系均值、控制权、扩张度
 // - 6 种成功画像 + 1 种幸存者
 // ============================================================
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { GameState, StoryLogEntry } from '../../game/types';
 import { computeNetWorth } from '../../game/engine/valuation';
 import { buildEndReport } from '../../game/systems/EndReport';
+import { buildStudentReport } from '../../game/systems/StudentReport';
+import { downloadTextFile, fileStamp } from '../../utils/download';
 import { useGameStore } from '../../stores/gameStore';
 import { track } from '../../utils/telemetry';
 import { getExpansionScore, getRelationAverage, judgePortrait } from './stagePortrait';
@@ -83,6 +85,10 @@ export const StageReport: React.FC<StageReportProps> = ({ state, onContinue, onR
   const bestDay = useMemo(() => findBestDay(state), [state]);
   const badReviewCount = useMemo(() => countBadReviews(state), [state]);
   const netWorth = useMemo(() => computeNetWorth(state), [state]);
+  const [showExport, setShowExport] = useState(false);
+  const [studentName, setStudentName] = useState('');
+  const [classCode, setClassCode] = useState('');
+  const [exportMsg, setExportMsg] = useState('');
 
   // 阅读至少 15 秒或点击继续后，才把终局复盘计为完成。
   const report = useMemo(() => buildEndReport(state, state.endReason), [state]);
@@ -112,6 +118,19 @@ export const StageReport: React.FC<StageReportProps> = ({ state, onContinue, onR
     clickedNextRef.current = true;
     markEndReportReviewed();
     onContinue();
+  };
+
+  const handleExportReport = () => {
+    const payload = buildStudentReport(state, { studentName, classCode });
+    const ok = downloadTextFile(
+      `tokshop-report-day${state.player.day}-${fileStamp()}.json`,
+      JSON.stringify(payload, null, 2),
+    );
+    setExportMsg(
+      ok
+        ? '已下载成绩单 JSON，请交给老师或保存到班级文件夹。'
+        : '导出失败：当前环境不支持下载文件。',
+    );
   };
 
   return (
@@ -260,20 +279,68 @@ export const StageReport: React.FC<StageReportProps> = ({ state, onContinue, onR
           </section>
         </div>
 
+        {showExport && (
+          <div className="px-8 pb-5 border-t border-slate-700/60 pt-5 bg-slate-900/40">
+            <p className="text-sm font-semibold text-cyan-300">📄 导出成绩单（给老师汇总）</p>
+            <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
+              只包含本局经营结果、评级、归因和关键抉择，不包含账号、设备或完整存档。
+              昵称和班级码可留空；为避免收集真实身份信息，建议使用昵称或学号。
+            </p>
+            <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input
+                type="text"
+                value={studentName}
+                maxLength={40}
+                onChange={(e) => setStudentName(e.target.value)}
+                placeholder="昵称 / 学号（可选）"
+                aria-label="昵称或学号"
+              />
+              <input
+                type="text"
+                value={classCode}
+                maxLength={40}
+                onChange={(e) => setClassCode(e.target.value)}
+                placeholder="班级码（可选，如 SEA-2026A）"
+                aria-label="班级码"
+              />
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              <button
+                onClick={handleExportReport}
+                className="px-4 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-sm text-white font-medium transition-colors cursor-pointer"
+              >
+                下载成绩单 JSON
+              </button>
+              <span className="text-[11px] text-slate-400">{exportMsg}</span>
+            </div>
+          </div>
+        )}
+
         {/* Footer */}
-        <div className="px-8 py-6 bg-slate-900/50 flex gap-4 justify-end">
+        <div className="px-8 py-6 bg-slate-900/50 flex flex-wrap gap-4 justify-between items-center">
           <button
-            onClick={handleContinue}
-            className="px-6 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded-lg transition-colors"
+            onClick={() => {
+              setShowExport((v) => !v);
+              setExportMsg('');
+            }}
+            className="px-5 py-2 border border-slate-600 hover:border-cyan-400 hover:text-cyan-200 text-slate-300 rounded-lg transition-colors cursor-pointer"
           >
-            继续
+            {showExport ? '收起成绩单' : '📄 导出成绩单'}
           </button>
-          <button
-            onClick={onRestart}
-            className="px-6 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-lg transition-colors"
-          >
-            新一局
-          </button>
+          <div className="flex gap-4">
+            <button
+              onClick={handleContinue}
+              className="px-6 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded-lg transition-colors cursor-pointer"
+            >
+              继续
+            </button>
+            <button
+              onClick={onRestart}
+              className="px-6 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-lg transition-colors cursor-pointer"
+            >
+              新一局
+            </button>
+          </div>
         </div>
       </div>
     </div>

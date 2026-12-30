@@ -1,0 +1,27 @@
+html,
+body.teacher-page,
+body.teacher-page #root {
+  height: auto;
+  min-height: 100%;
+  overflow: auto;
+}
+
+body.teacher-page {
+  background:
+    radial-gradient(circle at 15% 0%, rgba(45, 212, 191, 0.12), transparent 34rem),
+    radial-gradient(circle at 85% 20%, rgba(190, 242, 100, 0.08), transparent 30rem),
+    #07100e;
+}
+
+.teacher-table th {
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.teacher-table td {
+  vertical-align: top;
+}
+
+.teacher-table tbody tr:hover {
+  background: rgba(148, 163, 184, 0.06);
+}

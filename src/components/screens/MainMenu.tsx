@@ -320,12 +320,21 @@ export const MainMenu: React.FC = () => {
           <p className="text-[10px] text-slate-600">
             TokShop Simulator v2.1.0 · 教学沙盘，数据仅保存在本机浏览器
           </p>
-          <a
-            href="./privacy.html"
-            className="text-[10px] text-slate-600 hover:text-slate-400 underline underline-offset-2 transition-colors"
-          >
-            隐私说明
-          </a>
+          <div className="flex items-center justify-center gap-3">
+            <a
+              href="./privacy.html"
+              className="text-[10px] text-slate-600 hover:text-slate-400 underline underline-offset-2 transition-colors"
+            >
+              隐私说明
+            </a>
+            <span className="text-[10px] text-slate-800">·</span>
+            <a
+              href="./teacher.html"
+              className="text-[10px] text-slate-600 hover:text-slate-400 underline underline-offset-2 transition-colors"
+            >
+              教师汇总（本地）
+            </a>
+          </div>
         </div>
       </div>
     </div>

@@ -12,6 +12,7 @@ const CORE_ASSETS = [
   ...BUILD_ASSETS.map((asset) => new URL(asset, SCOPE).href),
   `${SCOPE}manifest.webmanifest`,
   `${SCOPE}privacy.html`,
+  `${SCOPE}teacher.html`,
   `${SCOPE}icons/icon-192.png`,
   `${SCOPE}icons/icon-512.png`,
   `${SCOPE}icons/icon-maskable-512.png`,
@@ -51,21 +52,26 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin || !url.href.startsWith(SCOPE)) return;
 
-  // 页面导航：网络优先，离线回退到已预缓存的 index.html。
+  // 页面导航：网络优先，离线回退到对应的已预缓存 HTML（教师页/隐私页/游戏主页）。
   if (request.mode === 'navigate') {
+    const fallbackUrl = url.pathname.endsWith('/teacher.html')
+      ? `${SCOPE}teacher.html`
+      : url.pathname.endsWith('/privacy.html')
+        ? `${SCOPE}privacy.html`
+        : INDEX_URL;
     event.respondWith(
       fetch(request)
         .then((response) => {
           if (response && response.ok) {
             const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(INDEX_URL, copy)).catch(() => {});
+            caches.open(CACHE_NAME).then((cache) => cache.put(fallbackUrl, copy)).catch(() => {});
           }
           return response;
         })
         .catch(async () => {
           const cache = await caches.open(CACHE_NAME);
           return (
-            (await cache.match(INDEX_URL, { ignoreSearch: true })) ||
+            (await cache.match(fallbackUrl, { ignoreSearch: true })) ||
             (await cache.match(SCOPE, { ignoreSearch: true })) ||
             Response.error()
           );

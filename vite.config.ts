@@ -41,11 +41,23 @@ export default defineConfig({
     chunkSizeWarningLimit: 800,
     target: 'esnext',
     rollupOptions: {
+      input: {
+        main: fileURLToPath(new URL('./index.html', import.meta.url)),
+        teacher: fileURLToPath(new URL('./teacher.html', import.meta.url)),
+      },
       output: {
-        manualChunks: {
-          three: ['three'],
-          'react-three': ['@react-three/fiber', '@react-three/drei'],
-          react: ['react', 'react-dom'],
+        manualChunks(id) {
+          const normalized = id.replace(/\\/g, '/');
+          if (!normalized.includes('/node_modules/')) return;
+          if (normalized.includes('/node_modules/three/')) return 'three';
+          if (normalized.includes('/node_modules/@react-three/')) return 'react-three';
+          if (
+            normalized.includes('/node_modules/react/') ||
+            normalized.includes('/node_modules/react-dom/') ||
+            normalized.includes('/node_modules/scheduler/')
+          ) {
+            return 'react';
+          }
         },
       },
     },
