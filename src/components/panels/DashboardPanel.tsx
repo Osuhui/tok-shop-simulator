@@ -10,6 +10,7 @@ import { getIdentityRule } from '../../game/data/identityRules';
 import { KPI_GLOSSARY } from '../../game/data/glossary';
 import { KpiCard, OnboardStep } from './dashboard/widgets';
 import { MainQuestCard } from './dashboard/MainQuestCard';
+import { DayReceiptCard } from './dashboard/DayReceiptCard';
 import { GoalCard } from './dashboard/GoalCard';
 import { OpeningCard } from './dashboard/OpeningCard';
 import { RegionCard, DictionaryCard, BenchmarkCard } from './dashboard/InfoCards';
@@ -140,6 +141,8 @@ export const DashboardPanel: React.FC<Props> = ({ onClose }) => {
           </p>
         </button>
       </div>
+
+      <DayReceiptCard />
 
       {receivables.totalAmount > 0 && (
         <div className="glass-panel mb-4 border-cyan-500/30 bg-cyan-500/5 p-3">

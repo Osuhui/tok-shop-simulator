@@ -42,6 +42,7 @@ const DataPanel = lazy(() => import('../panels/DataPanel').then((m) => ({ defaul
 const SaveLoadPanel = lazy(() => import('../panels/SaveLoadPanel').then((m) => ({ default: m.SaveLoadPanel })));
 
 import { TopBar } from '../hud/TopBar';
+import { DayReceiptStrip } from '../hud/DayReceiptStrip';
 import { BottomNav } from '../hud/BottomNav';
 import { NotificationToast } from '../hud/NotificationToast';
 import { DashboardPanel } from '../panels/DashboardPanel';
@@ -160,6 +161,9 @@ export const GameScreen: React.FC = () => {
 
       {/* HUD层 */}
       <TopBar />
+      <div className="pointer-events-none absolute left-1/2 top-14 z-20 -translate-x-1/2 sm:top-16">
+        <DayReceiptStrip />
+      </div>
       <BottomNav />
       <NotificationToast />
       <FxLayer />
