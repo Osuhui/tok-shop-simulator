@@ -12,7 +12,7 @@
 | 项目现在什么水平、还差什么 | [项目分析报告（DeepSeek 第三方基线，2026-11-28）](analysis/TokShop_Analysis_2026-11-28.md) |
 | 竞品、变现与上架渠道怎么选 | [三视角审核：竞品、经验、变现与渠道](analysis/Product_Competitor_Monetization_Review_2026-12-29.md) |
 | 下一步做什么 | [改进方案 v2（四视角）](plans/Improvement_Plan_v2_2026-11-06.md) |
-| 最近一次试玩发现了什么 | [Round 37 课堂讲评提纲](playtest/PLAYTEST_ROUND37_TEACHING_BRIEF_2026-12-30.md) |
+| 最近一次试玩发现了什么 | [Round 38 终局回顾完整故事线](playtest/PLAYTEST_ROUND38_STORY_RECAP_2026-12-30.md) |
 
 ---
 
@@ -74,6 +74,7 @@
 | [Round 35：每日经营小票](playtest/PLAYTEST_ROUND35_DAILY_RECEIPT_2026-12-29.md) | 2026-12-29 | DayReceipt 纯函数 + 看板今日/昨日小票卡片 + HUD 收/支/净小票条；只读账本不改数值；436 测试 + 18 项模拟 |
 | [Round 36：最佳纪录 + 重玩词条](playtest/PLAYTEST_ROUND36_BEST_RECORD_REPLAY_2026-12-30.md) | 2026-12-30 | 新增 RunHistory 跨局最佳（按身份×难度×地区、runId 幂等）、结算页 RunComparisonCard、开局设置本机最佳；449 测试 + 18 项模拟 |
 | [Round 37：课堂讲评提纲](playtest/PLAYTEST_ROUND37_TEACHING_BRIEF_2026-12-30.md) | 2026-12-30 | 教师页新增讲评提纲（高频问题 top3 + 根因 + 课堂提问/练习 + 下一步），支持复制与 .md 下载；兼容旧 id；修复 runId 标定偏移；457 测试 + 18 项模拟 |
+| [Round 38：终局回顾完整故事线](playtest/PLAYTEST_ROUND38_STORY_RECAP_2026-12-30.md) | 2026-12-30 | 新增 StoryRecap 纯函数与结算页折叠故事线（按幕分组展示全部剧情选择、过滤结算流程节点）；463 测试 + 18 项模拟 |
 
 > ⚠️ 全部试玩为 **AI 自评**，无真人样本；不同轮次配置不同，数字不可横比。
 

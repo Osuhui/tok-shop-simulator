@@ -13,8 +13,7 @@ import { downloadTextFile, fileStamp } from '../../utils/download';
 import { useGameStore } from '../../stores/gameStore';
 import { track } from '../../utils/telemetry';
 import { getExpansionScore, getRelationAverage, judgePortrait } from './stagePortrait';
-import { describeStoryChoice } from '../../game/data/storyChoiceLabels';
-import { ALL_STORY_NODES } from '../../game/data/storyNodes';
+import { buildStoryRecap, formatStoryEntry, groupStoryRecapByAct } from '../../game/systems/StoryRecap';
 import { recordUnlockedEnding } from '../../game/systems/EndingGallery';
 import { RunComparisonCard } from './RunComparisonCard';
 
@@ -26,26 +25,6 @@ function getTurningPoints(storyLog: StoryLogEntry[]): StoryLogEntry[] {
 
   // 否则取前 3 个有记录的选择
   return storyLog.slice(0, 3);
-}
-
-/** 格式化转折点描述 */
-function formatTurningPoint(entry: StoryLogEntry): string {
-  const nodeNames: Record<string, string> = {
-    act1_first_crisis: '第一次危机',
-    act2_fork: '发展路线',
-    act3_choice: '终局抉择',
-    act3_last_order: '终极订单',
-    act3_season: '旺季决战',
-    open_entrepreneur: '创业起步',
-    open_veteran: '老手入场',
-    open_student: '校园创业',
-  };
-  const def = ALL_STORY_NODES.find((n) => n.id === entry.nodeId);
-  const nodeName = nodeNames[entry.nodeId] ?? def?.title ?? entry.nodeId;
-  const choice = describeStoryChoice(entry.nodeId, entry.choiceId);
-  const rawChoiceText = def?.choices.find((c) => c.id === entry.choiceId)?.text;
-  const choiceText = choice ? choice.split('（')[0] : rawChoiceText ? rawChoiceText.split('（')[0] : entry.choiceId;
-  return `第 ${entry.day} 天 · ${nodeName}：${choiceText}`;
 }
 
 /** 找出经营利润最高的一天 */
@@ -83,6 +62,8 @@ interface StageReportProps {
 export const StageReport: React.FC<StageReportProps> = ({ state, onContinue, onRestart }) => {
   const portrait = useMemo(() => judgePortrait(state), [state]);
   const turningPoints = useMemo(() => getTurningPoints(state.storyLog ?? []), [state.storyLog]);
+  const storyRecap = useMemo(() => buildStoryRecap(state.storyLog), [state.storyLog]);
+  const storyGroups = useMemo(() => groupStoryRecapByAct(storyRecap), [storyRecap]);
   const bestDay = useMemo(() => findBestDay(state), [state]);
   const badReviewCount = useMemo(() => countBadReviews(state), [state]);
   const netWorth = useMemo(() => computeNetWorth(state), [state]);
@@ -237,13 +218,46 @@ export const StageReport: React.FC<StageReportProps> = ({ state, onContinue, onR
                 turningPoints.map((tp) => (
                   <li key={`${tp.nodeId}-${tp.day}`} className="flex items-start gap-2">
                     <span className="text-amber-500 mt-1">•</span>
-                    <span>{formatTurningPoint(tp)}</span>
+                    <span>{formatStoryEntry(tp)}</span>
                   </li>
                 ))
               ) : (
                 <li className="text-slate-500 italic">这一局平淡无奇，没有大起大落。</li>
               )}
             </ul>
+
+            {storyRecap.length > 0 && (
+              <details className="mt-4 rounded-xl border border-slate-700/60 bg-slate-900/40 p-3">
+                <summary className="cursor-pointer text-sm font-medium text-amber-200">
+                  📖 本局完整故事线（{storyRecap.length} 个节点）
+                </summary>
+                <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
+                  按发生顺序记录本局做过的剧情选择，与上面的三个转折互相印证。
+                </p>
+                <div className="mt-3 space-y-3">
+                  {storyGroups.map((group) => (
+                    <div key={group.act}>
+                      <p className="text-[11px] font-semibold tracking-wide text-slate-400">{group.label}</p>
+                      <ul className="mt-1.5 space-y-1.5">
+                        {group.items.map((item) => (
+                          <li
+                            key={`${item.day}-${item.nodeId}-${item.choiceId}`}
+                            className="flex items-start gap-2 text-xs leading-relaxed text-slate-300"
+                          >
+                            <span className="mt-[5px] h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500/70" />
+                            <span>
+                              <span className="font-mono text-slate-500">第 {item.day} 天</span>
+                              {' · '}
+                              {item.nodeName}：{item.choiceLabel}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              </details>
+            )}
           </section>
 
           {/* Section 2: Beyond Numbers */}

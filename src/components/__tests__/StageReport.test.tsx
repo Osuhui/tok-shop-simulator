@@ -51,10 +51,34 @@ describe('StageReport 统计口径', () => {
 
     expect(screen.getByText(/终局评价/)).toBeInTheDocument();
     expect(screen.getByText(/第 20 天 · 第一次危机：认罚止损/)).toBeInTheDocument();
-    expect(screen.getByText(/第 45 天 · 发展路线：稳健路线/)).toBeInTheDocument();
+    expect(screen.getByText(/第 45 天 · 发展路线抉择：稳健路线/)).toBeInTheDocument();
     expect(screen.getByText(/第 88 天 · 终局抉择：接受融资/)).toBeInTheDocument();
     // 通关会记入结局图鉴（身份 × 地区）
     expect(JSON.parse(localStorage.getItem(ENDING_GALLERY_KEY) ?? '[]')).toContain('entrepreneur_SEA');
+  });
+
+  it('通关回顾展开显示完整故事线，并过滤结算流程节点', () => {
+    localStorage.clear();
+    const base = createTestState();
+    const state: GameState = createTestState({
+      player: { ...base.player, day: 90, gold: 1500, shopLevel: 2 },
+      endReason: 'victory',
+      storyLog: [
+        { nodeId: 'act1_first_crisis', choiceId: 'accept_fine', day: 20, act: 1, snapshot: { netWorth: 800, reputation: 45, gold: 600 } },
+        { nodeId: 'sup_short_ship', choiceId: 'deposit', day: 30, act: 2, snapshot: { netWorth: 900, reputation: 48, gold: 700 } },
+        { nodeId: 'act2_fork', choiceId: 'steady', day: 45, act: 2, snapshot: { netWorth: 1200, reputation: 50, gold: 900 } },
+        { nodeId: 'act3_choice', choiceId: 'investor', day: 88, act: 3, snapshot: { netWorth: 1500, reputation: 55, gold: 1500 } },
+        { nodeId: 'end_echo', choiceId: 'view', day: 90, act: 4, snapshot: { netWorth: 1500, reputation: 55, gold: 1500 } },
+      ],
+    });
+
+    const { container } = render(<StageReport state={state} onContinue={() => {}} onRestart={() => {}} />);
+
+    expect(screen.getByText('📖 本局完整故事线（4 个节点）')).toBeInTheDocument();
+    const text = container.textContent ?? '';
+    expect(text).toContain('供应短缺');
+    expect(text).toContain('第 30 天');
+    expect(text).not.toContain('查看经营回顾');
   });
 
   it('旧指标没有日期时按当前游戏日回推窗口起点', () => {
