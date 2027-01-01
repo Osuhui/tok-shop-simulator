@@ -22,6 +22,8 @@ export interface PrologueChoiceOption {
   id: string;
   text: string;
   reply: string;
+  /** 回复者，缺省为阿哲；幕间小剧场可让兰姐直接回答 */
+  replySpeaker?: StorySpeakerId;
 }
 
 export interface PrologueChoiceBeat {
@@ -52,6 +54,13 @@ const REGION_LABEL: Record<RegionId, string> = {
   SEA: '东南亚站',
   UK: '英国站',
   US: '美国站',
+};
+
+/** 地区章节专属开场：阿哲在序章里先交代这一站要交的“学费” */
+const REGION_BRIEFING: Record<RegionId, string> = {
+  SEA: '先说这一站：东南亚客单价低，COD 拒收率 15%，尾程起步 $2。别嫌单小——把保本价算清，小单也能滚起来。',
+  UK: '先说这一站：英国客单价高，但 VAT 20%、退货率 10%，还有 CE 合规。想当然的毛利，会被税费和退货吃光。',
+  US: '先说这一站：美国市场大，但平台佣金 12%、回款要等 10 天，还得备海外仓。现金流一断，单越多越危险。',
 };
 
 const DIFFICULTY_LABEL: Record<DifficultyId, string> = {
@@ -110,6 +119,11 @@ export function buildPrologueScript(params: PrologueParams): PrologueScript {
         kind: 'line',
         speaker: 'azhe',
         text: '开店这件事，说复杂也复杂，说简单也简单。第一课不是选品，也不是投流，而是先算清一单的账。',
+      },
+      {
+        kind: 'line',
+        speaker: 'azhe',
+        text: REGION_BRIEFING[params.regionId],
       },
       {
         kind: 'line',

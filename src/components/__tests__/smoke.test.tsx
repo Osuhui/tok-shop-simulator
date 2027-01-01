@@ -4,7 +4,7 @@
 // 3D 场景用 mock 顶掉（jsdom 没有 WebGL）
 // ============================================================
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 
 vi.mock('../scene/GameScene', () => ({
   GameScene: () => <div data-testid="scene-mock" />,
@@ -13,6 +13,7 @@ vi.mock('../scene/GameScene', () => ({
 import App from '../../App';
 import { useGameStore } from '../../stores/gameStore';
 import { useUIStore } from '../../stores/uiStore';
+import { createTestState, makeTestOrder } from '../../game/testFixtures';
 
 describe('App 冒烟', () => {
   beforeEach(() => {
@@ -20,7 +21,16 @@ describe('App 冒烟', () => {
     localStorage.clear();
     useGameStore.setState({ gamePhase: 'menu', activePanel: null });
     // uiStore 是模块级状态，测试之间要显式复位（localStorage.clear 不会回滚内存里的值）
-    useUIStore.setState({ onboardingSeen: false, sandboxDisclaimerSeen: false, flowIntroSeen: false });
+    useUIStore.setState({
+      onboardingSeen: false,
+      sandboxDisclaimerSeen: false,
+      flowIntroSeen: false,
+      prologueRunId: null,
+      tutorialDoneAckRunId: null,
+      interludesSeen: [],
+      showNotifications: false,
+      showSettings: false,
+    });
   });
 
   it('主菜单可渲染', () => {
@@ -107,5 +117,37 @@ describe('App 冒烟', () => {
     render(<App />);
     expect(await screen.findByText(/主线任务/)).toBeTruthy();
     expect(screen.queryByText(/流程完成度/)).toBeNull();
+  });
+
+  it('第一章确认完成后自动播放第一幕幕间小剧场，跳过即标记已看', async () => {
+    const base = createTestState({
+      runId: 'run-act1-interlude',
+      player: { ...createTestState().player, day: 8 },
+      orders: [makeTestOrder({ status: 'delivered' })],
+      cashLedger: [{ day: 8, kind: 'orderRevenue', amount: 120 }],
+      workflowFlags: {
+        platform_selected: true,
+        pricing_reviewed: true,
+        sourcing_done: true,
+        listing_created: true,
+      },
+    });
+    useGameStore.setState(base);
+    useUIStore.setState({
+      onboardingSeen: true,
+      sandboxDisclaimerSeen: true,
+      flowIntroSeen: true,
+      prologueRunId: 'run-act1-interlude',
+      tutorialDoneAckRunId: 'run-act1-interlude',
+      interludesSeen: [],
+    });
+
+    render(<App />);
+    expect(await screen.findByTestId('story-interlude')).toBeTruthy();
+    expect(screen.getByText(/第一幕 · 起步/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '跳过' }));
+    await waitFor(() => expect(screen.queryByTestId('story-interlude')).toBeNull());
+    expect(useUIStore.getState().interludesSeen).toContain('run-act1-interlude:act1');
   });
 });

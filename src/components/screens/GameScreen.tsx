@@ -49,6 +49,8 @@ import { DashboardPanel } from '../panels/DashboardPanel';
 import { Modal } from '../ui/Modal';
 import { ClickableCard } from '../ui/ClickableCard';
 import { StoryPrologue } from '../story/StoryPrologue';
+import { StoryInterlude } from '../story/StoryInterlude';
+import { pickInterludeId, type InterludeId } from '../../game/data/storyInterludes';
 import { EventDialog } from '../panels/EventDialog';
 import { deriveTutorial } from '../../game/systems/Tutorial';
 import { FxLayer } from '../fx/FxLayer';
@@ -78,6 +80,13 @@ export const GameScreen: React.FC = () => {
   const setFlowIntroSeen = useUIStore(s => s.setFlowIntroSeen);
   const prologueRunId = useUIStore(s => s.prologueRunId);
   const setPrologueRunId = useUIStore(s => s.setPrologueRunId);
+  const tutorialDoneAckRunId = useUIStore(s => s.tutorialDoneAckRunId);
+  const interludesSeen = useUIStore(s => s.interludesSeen);
+  const markInterludeSeen = useUIStore(s => s.markInterludeSeen);
+  const workflowFlags = useGameStore(s => s.workflowFlags);
+  const orders = useGameStore(s => s.orders);
+  const cashLedger = useGameStore(s => s.cashLedger);
+  const storyLog = useGameStore(s => s.storyLog);
   const identityId = useGameStore(s => s.identityId);
   const difficultyId = useGameStore(s => s.difficultyId);
   const regionId = useGameStore(s => s.player.currentRegion);
@@ -91,6 +100,21 @@ export const GameScreen: React.FC = () => {
   const runKey = runId ?? 'legacy';
   // 只在新开局的头几天播序章；旧存档读档时不强行插播
   const prologueOpen = gamePhase === 'playing' && playerDay <= 3 && prologueRunId !== runKey;
+  const tutorial = useMemo(
+    () => deriveTutorial({ workflowFlags, orders, cashLedger }),
+    [workflowFlags, orders, cashLedger],
+  );
+  // 幕间小剧场：第一幕在「第一章确认完成」后，第二幕在第一次危机后，第三幕在路线抉择后。
+  const interludeId = useMemo<InterludeId | null>(() => {
+    if (gamePhase !== 'playing' || prologueOpen || activeEvent) return null;
+    return pickInterludeId({
+      tutorialAllDone: tutorial.allDone,
+      tutorialAckRunId: tutorialDoneAckRunId,
+      runKey,
+      storyLog,
+      interludesSeen,
+    });
+  }, [gamePhase, prologueOpen, activeEvent, interludesSeen, storyLog, tutorial, tutorialDoneAckRunId, runKey]);
 
   // 音频设置：本地状态 + 持久化 + 实时应用到 AudioManager
   const [settings, setSettings] = useState<GameSettings>(storage.getSettings());
@@ -104,8 +128,8 @@ export const GameScreen: React.FC = () => {
   useEffect(() => { audioManager.configure(storage.getSettings()); }, []);
 
   // 启动游戏循环
-  // 打开全屏面板/序章时暂停时间推进：玩家看故事、看报表时不会被后台日结和事件突袭
-  useGameLoop(gamePhase === 'playing' && !prologueOpen && !activeEvent && !activePanel);
+  // 打开全屏面板/序章/幕间小剧场时暂停时间推进：玩家看故事、看报表时不会被后台日结和事件突袭
+  useGameLoop(gamePhase === 'playing' && !prologueOpen && !activeEvent && !activePanel && !interludeId);
 
   // 第一屏视觉小说序章：看完后永久标记本局已读；正常看完直接送到第一步面板，跳过则回看板
   const finishPrologue = useCallback((openFirstStep: boolean) => {
@@ -311,6 +335,18 @@ export const GameScreen: React.FC = () => {
           goal={goal ? { day: goal.day, shopLevel: goal.shopLevel, netWorth: goal.netWorth } : null}
           onFinish={() => finishPrologue(true)}
           onSkip={() => finishPrologue(false)}
+        />
+      )}
+
+      {/* 幕间小剧场：每幕开头的一段阿哲 / 兰姐日常对话，看完回到经营 */}
+      {interludeId && (
+        <StoryInterlude
+          interludeId={interludeId}
+          identityId={identityId}
+          difficultyId={difficultyId}
+          regionId={regionId}
+          day={playerDay}
+          onFinish={() => markInterludeSeen(`${runKey}:${interludeId}`)}
         />
       )}
     </div>

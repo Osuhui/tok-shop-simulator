@@ -12,7 +12,7 @@
 | 项目现在什么水平、还差什么 | [项目分析报告（DeepSeek 第三方基线，2026-11-28）](analysis/TokShop_Analysis_2026-11-28.md) |
 | 竞品、变现与上架渠道怎么选 | [三视角审核：竞品、经验、变现与渠道](analysis/Product_Competitor_Monetization_Review_2026-12-29.md) |
 | 下一步做什么 | [改进方案 v2（四视角）](plans/Improvement_Plan_v2_2026-11-06.md) |
-| 最近一次试玩发现了什么 | [Round 39 故事序章与 6 步引导](playtest/PLAYTEST_ROUND39_STORY_PROLOGUE_TUTORIAL_2027-01-01.md) |
+| 最近一次试玩发现了什么 | [Round 40 三幕幕间小剧场与地区开场](playtest/PLAYTEST_ROUND40_STORY_INTERLUDES_2027-01-01.md) |
 
 ---
 
@@ -77,6 +77,7 @@
 | [Round 37：课堂讲评提纲](playtest/PLAYTEST_ROUND37_TEACHING_BRIEF_2026-12-30.md) | 2026-12-30 | 教师页新增讲评提纲（高频问题 top3 + 根因 + 课堂提问/练习 + 下一步），支持复制与 .md 下载；兼容旧 id；修复 runId 标定偏移；457 测试 + 18 项模拟 |
 | [Round 38：终局回顾完整故事线](playtest/PLAYTEST_ROUND38_STORY_RECAP_2026-12-30.md) | 2026-12-30 | 新增 StoryRecap 纯函数与结算页折叠故事线（按幕分组展示全部剧情选择、过滤结算流程节点）；463 测试 + 18 项模拟 |
 | [Round 39：故事驱动序章 + 阿哲 6 步引导](playtest/PLAYTEST_ROUND39_STORY_PROLOGUE_TUTORIAL_2027-01-01.md) | 2027-01-01 | 新增序章视觉小说与角色立绘、动作驱动的 6 步新手引导（算账→接单→发货→回款→补货→上架）、主线剧情节点改用视觉小说舞台；471 测试 + 18 项模拟 |
+| [Round 40：三幕幕间小剧场与地区开场](playtest/PLAYTEST_ROUND40_STORY_INTERLUDES_2027-01-01.md) | 2027-01-01 | 新增每幕开头的阿哲/兰姐日常对话（5~6 句 + 选择）、阿哲与兰姐贯穿三幕的个人线、三地区序章专属简报；479 测试 + 18 项模拟 |
 
 > ⚠️ 全部试玩为 **AI 自评**，无真人样本；不同轮次配置不同，数字不可横比。
 

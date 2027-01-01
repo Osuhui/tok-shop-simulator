@@ -22,6 +22,8 @@ interface UIState {
   prologueRunId: string | null;
   /** 已确认「第一章完成」庆祝卡的 runId（确认后看板恢复主线卡） */
   tutorialDoneAckRunId: string | null;
+  /** 已看过的幕间小剧场（`${runId}:${interludeId}`，每个新开局各看一次） */
+  interludesSeen: string[];
 
   // Actions
   toggleNotifications: () => void;
@@ -34,6 +36,19 @@ interface UIState {
   setFlowIntroSeen: () => void;
   setPrologueRunId: (runId: string) => void;
   setTutorialDoneAckRunId: (runId: string) => void;
+  markInterludeSeen: (key: string) => void;
+}
+
+function readInterludesSeen(): string[] {
+  if (typeof localStorage === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem('tokshop.interludesSeen.v1');
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
+  } catch {
+    return [];
+  }
 }
 
 export interface Toast {
@@ -54,6 +69,7 @@ export const useUIStore = create<UIState>((set) => ({
   prologueRunId: typeof localStorage !== 'undefined' ? localStorage.getItem('tokshop.prologueRunId.v1') : null,
   tutorialDoneAckRunId:
     typeof localStorage !== 'undefined' ? localStorage.getItem('tokshop.tutorialDoneAckRunId.v1') : null,
+  interludesSeen: readInterludesSeen(),
 
   toggleNotifications: () => set(s => ({ showNotifications: !s.showNotifications })),
   toggleSettings: () => set(s => ({ showSettings: !s.showSettings })),
@@ -99,5 +115,14 @@ export const useUIStore = create<UIState>((set) => ({
   setTutorialDoneAckRunId: (runId: string) => {
     try { localStorage.setItem('tokshop.tutorialDoneAckRunId.v1', runId); } catch { /* ignore */ }
     set({ tutorialDoneAckRunId: runId });
+  },
+
+  markInterludeSeen: (key: string) => {
+    set((s) => {
+      if (s.interludesSeen.includes(key)) return s;
+      const next = [...s.interludesSeen, key];
+      try { localStorage.setItem('tokshop.interludesSeen.v1', JSON.stringify(next)); } catch { /* ignore */ }
+      return { interludesSeen: next };
+    });
   },
 }));

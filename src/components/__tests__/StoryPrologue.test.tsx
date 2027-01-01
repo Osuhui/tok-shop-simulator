@@ -24,6 +24,15 @@ describe('StoryPrologue 视觉小说序章', () => {
     expect(text).toContain('$35,000');
     expect(veteran.locationLabel).toContain('英国站');
     expect(veteran.locationLabel).toContain('标准');
+    expect(text).toContain('VAT 20%');
+
+    // 三个地区章节的开场交代不同
+    const regionText = (regionId: 'SEA' | 'UK' | 'US') =>
+      buildPrologueScript({ identityId: 'entrepreneur', regionId, day: 1, startingCash: 12100 })
+        .beats.map((b) => ('text' in b ? b.text : b.prompt)).join('\n');
+    expect(regionText('SEA')).toContain('COD 拒收率 15%');
+    expect(regionText('UK')).toContain('CE 合规');
+    expect(regionText('US')).toContain('海外仓');
 
     const student = buildPrologueScript({
       identityId: 'student',
@@ -52,8 +61,9 @@ describe('StoryPrologue 视觉小说序章', () => {
     expect(screen.getByTestId('story-prologue')).toBeTruthy();
     expect(screen.getByText(/序章 · 第一笔生意/)).toBeTruthy();
 
-    // 6 段旁白/对白后进入选择
-    for (let i = 0; i < 6; i++) {
+    // 一路点到出现第一个选项（身份独白、地区章节、阿哲登场都在选项之前）
+    for (let i = 0; i < 12; i++) {
+      if (screen.queryByRole('button', { name: /先把一单的账算清/ })) break;
       fireEvent.click(screen.getByRole('button', { name: /继续/ }));
     }
     fireEvent.click(screen.getByRole('button', { name: /先把一单的账算清/ }));

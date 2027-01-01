@@ -54,7 +54,7 @@ export const StoryPrologue: React.FC<Props> = ({
     beat.kind === 'line'
       ? beat.speaker
       : choiceBeat && selectedOption
-        ? 'azhe'
+        ? selectedOption.replySpeaker ?? 'azhe'
         : null;
   const dialogueText =
     beat.kind === 'narration'
