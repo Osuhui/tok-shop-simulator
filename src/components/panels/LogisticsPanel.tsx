@@ -4,6 +4,7 @@ import { Button } from '../ui/Button';
 import { useGameStore } from '../../stores/gameStore';
 import { findInventory } from '../../game/systems/InventorySystem';
 import { getProduct } from '../../game/data/products';
+import { TutorialInlineTip } from '../story/TutorialInlineTip';
 
 interface Props { onClose: () => void }
 
@@ -41,6 +42,7 @@ export const LogisticsPanel: React.FC<Props> = ({ onClose }) => {
         ) : undefined
       }
     >
+      <TutorialInlineTip panel="logistics" />
       {/* 库存状态 */}
       <div className="grid grid-cols-2 gap-3 mb-4">
         <div className="bg-slate-800/50 rounded-lg p-3">

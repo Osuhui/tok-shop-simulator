@@ -48,9 +48,9 @@ import { NotificationToast } from '../hud/NotificationToast';
 import { DashboardPanel } from '../panels/DashboardPanel';
 import { Modal } from '../ui/Modal';
 import { ClickableCard } from '../ui/ClickableCard';
-import { OnboardingModal } from './OnboardingModal';
-import { SandboxDisclaimer } from './SandboxDisclaimer';
+import { StoryPrologue } from '../story/StoryPrologue';
 import { EventDialog } from '../panels/EventDialog';
+import { deriveTutorial } from '../../game/systems/Tutorial';
 import { FxLayer } from '../fx/FxLayer';
 import { storage } from '../../utils/storage';
 import type { GameSettings } from '../../utils/storage';
@@ -76,9 +76,21 @@ export const GameScreen: React.FC = () => {
   const setSandboxDisclaimerSeen = useUIStore(s => s.setSandboxDisclaimerSeen);
   const flowIntroSeen = useUIStore(s => s.flowIntroSeen);
   const setFlowIntroSeen = useUIStore(s => s.setFlowIntroSeen);
+  const prologueRunId = useUIStore(s => s.prologueRunId);
+  const setPrologueRunId = useUIStore(s => s.setPrologueRunId);
+  const identityId = useGameStore(s => s.identityId);
+  const difficultyId = useGameStore(s => s.difficultyId);
+  const regionId = useGameStore(s => s.player.currentRegion);
+  const playerDay = useGameStore(s => s.player.day);
+  const startingCash = useGameStore(s => s.player.gold);
+  const goal = useGameStore(s => s.goal);
+  const runId = useGameStore(s => s.runId);
   const notifications = useGameStore(s => s.notifications);
   const markNotificationRead = useGameStore(s => s.markNotificationRead);
   const activeEvent = useGameStore(s => s.activeEvent);
+  const runKey = runId ?? 'legacy';
+  // 只在新开局的头几天播序章；旧存档读档时不强行插播
+  const prologueOpen = gamePhase === 'playing' && playerDay <= 3 && prologueRunId !== runKey;
 
   // 音频设置：本地状态 + 持久化 + 实时应用到 AudioManager
   const [settings, setSettings] = useState<GameSettings>(storage.getSettings());
@@ -92,8 +104,33 @@ export const GameScreen: React.FC = () => {
   useEffect(() => { audioManager.configure(storage.getSettings()); }, []);
 
   // 启动游戏循环
-  // 打开全屏面板时自动暂停时间推进：玩家看报表/营销时不会被后台日结和事件突袭
-  useGameLoop(gamePhase === 'playing' && onboardingSeen && sandboxDisclaimerSeen && !activeEvent && !activePanel);
+  // 打开全屏面板/序章时暂停时间推进：玩家看故事、看报表时不会被后台日结和事件突袭
+  useGameLoop(gamePhase === 'playing' && !prologueOpen && !activeEvent && !activePanel);
+
+  // 第一屏视觉小说序章：看完后永久标记本局已读；正常看完直接送到第一步面板，跳过则回看板
+  const finishPrologue = useCallback((openFirstStep: boolean) => {
+    const state = useGameStore.getState();
+    const key = state.runId ?? 'legacy';
+    setPrologueRunId(key);
+    setOnboardingSeen();
+    setSandboxDisclaimerSeen();
+    setFlowIntroSeen();
+    if (!openFirstStep) {
+      setActivePanel('dashboard');
+      return;
+    }
+    const tutorial = deriveTutorial({
+      workflowFlags: state.workflowFlags,
+      orders: state.orders,
+      cashLedger: state.cashLedger,
+    });
+    if (tutorial.current?.panel) {
+      setActivePanel(tutorial.current.panel);
+    } else {
+      setActivePanel(null);
+      state.setGameSpeed('8x');
+    }
+  }, [setPrologueRunId, setOnboardingSeen, setSandboxDisclaimerSeen, setFlowIntroSeen, setActivePanel]);
 
   // 首启只标记流程介绍已看过；当前目标直接展示在看板主线卡，不再用全屏流程图打断。
   useEffect(() => {
@@ -263,15 +300,19 @@ export const GameScreen: React.FC = () => {
         </div>
       </Modal>
 
-      {/* 首次进入新手引导浮层 */}
-      <OnboardingModal isOpen={gamePhase === 'playing' && !onboardingSeen} onClose={setOnboardingSeen} />
-
-      {/* 首启一次性"沙盘不是报价单"声明（P0-4）：等新手引导关闭后再弹，避免两个弹窗打架 */}
-      <SandboxDisclaimer
-        isOpen={gamePhase === 'playing' && onboardingSeen && !sandboxDisclaimerSeen}
-        onClose={setSandboxDisclaimerSeen}
-        onClaimFlowIntro={setFlowIntroSeen}
-      />
+      {/* 第一屏视觉小说序章：每个新开局各看一次，看完把玩家直接送到第一步该做的面板 */}
+      {prologueOpen && (
+        <StoryPrologue
+          identityId={identityId}
+          difficultyId={difficultyId}
+          regionId={regionId}
+          day={playerDay}
+          startingCash={startingCash}
+          goal={goal ? { day: goal.day, shopLevel: goal.shopLevel, netWorth: goal.netWorth } : null}
+          onFinish={() => finishPrologue(true)}
+          onSkip={() => finishPrologue(false)}
+        />
+      )}
     </div>
   );
 };
@@ -291,8 +332,14 @@ const NowDoBanner: React.FC = () => {
   const difficultyId = useGameStore(s => s.difficultyId);
   const mainCategory = useGameStore(s => s.mainCategory);
   const upcoming = useGameStore(s => s.upcoming);
+  const cashLedger = useGameStore(s => s.cashLedger);
   const currentDay = useGameStore(s => s.player.day);
   const setActivePanel = useGameStore(s => s.setActivePanel);
+
+  const tutorial = useMemo(
+    () => deriveTutorial({ workflowFlags, orders, cashLedger }),
+    [workflowFlags, orders, cashLedger],
+  );
 
   // 下一步提示统一由流程地图派生（P0-1）：不再在 HUD 里维护第二套启发式规则，
   // 玩家在 HUD 看到的"下一步"和打开流程地图看到的那一步永远是同一步。
@@ -400,6 +447,29 @@ const NowDoBanner: React.FC = () => {
   }
 
   if (gamePhase !== 'playing' || activePanel) return null;
+
+  // 新手第一章：优先展示「阿哲的下一步」，点击直接打开对应面板 / 加速等待，避免玩家不知道点哪里
+  if (!tutorial.allDone && tutorial.current) {
+    const step = tutorial.current;
+    return (
+      <button
+        onClick={() => {
+          if (step.panel) {
+            setActivePanel(step.panel);
+          } else {
+            useGameStore.getState().setGameSpeed('8x');
+          }
+        }}
+        className="action-pill action-pill-info fixed top-[112px] md:top-[60px] left-1/2 -translate-x-1/2 z-30 max-w-[92vw]"
+        title={step.why}
+      >
+        <span>阿哲</span>
+        <span className="opacity-90 truncate">下一步：{step.title}</span>
+        <span className="font-mono opacity-70 shrink-0">{tutorial.completed + 1}/{tutorial.total}</span>
+        <span className="font-bold shrink-0">→</span>
+      </button>
+    );
+  }
 
   // 剧情预告优先显示（附录 C.7）
   if (upcoming && upcoming.triggerDay > currentDay) {

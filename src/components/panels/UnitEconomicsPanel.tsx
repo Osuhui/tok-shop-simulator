@@ -13,6 +13,7 @@ import {
   suggestProfitableSellingPrice,
 } from '../../game/systems/UnitEconomics';
 import { shippingMultiplier } from '../../game/systems/CarriersSystem';
+import { TutorialInlineTip } from '../story/TutorialInlineTip';
 import { formatGold } from '../../utils/format';
 import { track } from '../../utils/telemetry';
 import type { InventoryItem } from '../../game/types';
@@ -141,6 +142,7 @@ export const UnitEconomicsPanel: React.FC<Props> = ({ onClose }) => {
 
   return (
     <Panel title="🧮 单位经济卡：这一单到底赚多少" onClose={onClose}>
+      <TutorialInlineTip panel="unitEconomics" />
       {/* SKU 选择 */}
       <div className="flex flex-wrap gap-1.5 mb-4">
         {skus.map((item) => {

@@ -5,6 +5,7 @@ import { DashboardPanel } from '../panels/DashboardPanel';
 import { useGameStore } from '../../stores/gameStore';
 import { createTestState } from '../../game/testFixtures';
 import { deriveMainQuest } from '../../game/systems/MainQuest';
+import { deriveTutorial } from '../../game/systems/Tutorial';
 
 describe('DashboardPanel', () => {
   beforeEach(() => {
@@ -24,7 +25,14 @@ describe('DashboardPanel', () => {
     expect(screen.getByText('当前目标')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /继续主线/ }));
-    expect(useGameStore.getState().activePanel).toBe(deriveMainQuest(useGameStore.getState()).panel);
+    const state = useGameStore.getState();
+    const tutorial = deriveTutorial({
+      workflowFlags: state.workflowFlags,
+      orders: state.orders,
+      cashLedger: state.cashLedger,
+    });
+    // 第一章新手引导期间，继续主线 = 打开阿哲当前那一步对应的面板
+    expect(state.activePanel).toBe(tutorial.current?.panel ?? deriveMainQuest(state).panel);
   });
 
   it('显示玩家信息区域', () => {

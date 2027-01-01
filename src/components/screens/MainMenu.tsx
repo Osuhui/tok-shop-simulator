@@ -110,7 +110,7 @@ export const MainMenu: React.FC = () => {
                 <p className="text-xs font-bold tracking-wide text-emerald-300">🌱 推荐新手局</p>
                 <h2 className="mt-1 text-xl font-bold text-slate-100">东南亚 · 辞职创业者 · 轻松</h2>
                 <p className="mt-1 text-xs leading-relaxed text-slate-400">
-                  第一局先跑通 7 步主线：选品 → 算账 → 上架 → 出单 → 发货 → 回款 → 复盘。
+                  第一局跟着阿哲走：算账 → 接单 → 发货 → 回款 → 补货 → 上架，把第一笔生意完整跑通。
                   这里免税、无强制办证、客单价低，照建议价卖就能先赚到第一笔钱。
                 </p>
                 <ul className="mt-3 space-y-1 text-[11px] text-slate-400">

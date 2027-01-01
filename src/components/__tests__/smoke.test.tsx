@@ -41,6 +41,9 @@ describe('App 冒烟', () => {
     useGameStore.getState().initNewGame({ identityId: 'entrepreneur', difficultyId: 'easy', region: 'SEA' });
     render(<App />);
 
+    // 跳过第一屏序章，看板仍在背后可直接操作
+    fireEvent.click(screen.getByRole('button', { name: /跳过序章/ }));
+
     expect(await screen.findByText(/主线任务/)).toBeTruthy();
     fireEvent.click(screen.getByText(/查看 7 步新手路线/));
 
@@ -50,6 +53,9 @@ describe('App 冒烟', () => {
   it('底部导航可以打开"算账"与"流程"面板（导航项与 store 字段不再错位）', async () => {
     useGameStore.getState().initNewGame({ identityId: 'entrepreneur', difficultyId: 'easy', region: 'SEA' });
     render(<App />);
+
+    // 先看完第一屏视觉小说序章，回到普通游戏界面
+    fireEvent.click(screen.getByRole('button', { name: /跳过序章/ }));
 
     fireEvent.click(await screen.findByLabelText('更多功能'));
     fireEvent.click(await screen.findByLabelText('算账'));

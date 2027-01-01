@@ -9,6 +9,7 @@ import { getProduct } from '../../game/data/products';
 import { getSellingPriceRange, isValidSellingPrice } from '../../game/engine/formulas';
 import { getPromotionBoost } from '../../game/systems/FinanceSystem';
 import { getRegionConfig } from '../../game/data/regions';
+import { TutorialInlineTip } from '../story/TutorialInlineTip';
 import {
   computeUnitEconomics,
   suggestProfitableSellingPrice,
@@ -62,6 +63,7 @@ export const ListingPanel: React.FC<Props> = ({ onClose }) => {
 
   return (
     <Panel title="📝 商品上架" onClose={onClose}>
+      <TutorialInlineTip panel="listing" />
       {/* 未开业横幅：办齐开业证件前不可上架 */}
       {!shopOpen && missingCerts.length > 0 && (
         <div className="rounded-lg border border-rose-700 bg-rose-500/10 p-4 mb-4">

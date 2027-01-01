@@ -12,6 +12,7 @@ import {
 } from '../../game/systems/UnitEconomics';
 import { purchaseDiscount } from '../../game/systems/SourcingSystem';
 import { formatGold } from '../../utils/format';
+import { TutorialInlineTip } from '../story/TutorialInlineTip';
 import type { Product, WarehouseType } from '../../game/types';
 
 interface Props { onClose: () => void }
@@ -54,6 +55,7 @@ export const SourcingPanel: React.FC<Props> = ({ onClose }) => {
 
   return (
     <Panel title="🛒 供应链市场" onClose={onClose}>
+      <TutorialInlineTip panel="sourcing" />
       {/* 我的库存概览：现货 + 在途，避免盲目重复采购 */}
       <div className="mb-4 bg-slate-800/50 rounded-lg p-3">
         <h4 className="text-xs font-bold text-slate-400 mb-2">📦 我的库存</h4>

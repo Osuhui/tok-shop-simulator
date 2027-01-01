@@ -12,7 +12,7 @@
 | 项目现在什么水平、还差什么 | [项目分析报告（DeepSeek 第三方基线，2026-11-28）](analysis/TokShop_Analysis_2026-11-28.md) |
 | 竞品、变现与上架渠道怎么选 | [三视角审核：竞品、经验、变现与渠道](analysis/Product_Competitor_Monetization_Review_2026-12-29.md) |
 | 下一步做什么 | [改进方案 v2（四视角）](plans/Improvement_Plan_v2_2026-11-06.md) |
-| 最近一次试玩发现了什么 | [Round 38 终局回顾完整故事线](playtest/PLAYTEST_ROUND38_STORY_RECAP_2026-12-30.md) |
+| 最近一次试玩发现了什么 | [Round 39 故事序章与 6 步引导](playtest/PLAYTEST_ROUND39_STORY_PROLOGUE_TUTORIAL_2027-01-01.md) |
 
 ---
 
@@ -21,6 +21,7 @@
 | 文档 | 日期 | 状态 | 内容 |
 |---|---|---|---|
 | [项目分析报告](analysis/TokShop_Analysis_2026-11-28.md) | 2026-11-28 | ✅ 历史基线 | DeepSeek 第三方分析；2026-11-29 已逐项核对并修复口径/流程/归因，现实化仅进可选难度 |
+| [叙事驱动经营游戏参考分析（8 款）](analysis/Narrative_Game_References_2027-01-01.md) | 2027-01-01 | ✅ 当前 | Recettear / Potionomics / Yes, Your Grace / VA-11 Hall-A / 火山的女儿 / 中国式家长 / 请出示文件 / 主播女孩重度依赖的叙事与经营结合方式，及对 TokShop Round 39 的取舍 |
 | [三视角审核：竞品、经验、变现与上架渠道](analysis/Product_Competitor_Monetization_Review_2026-12-29.md) | 2026-12-29 | ✅ 当前 | 消费级模拟经营与教育沙盘竞品、采购价格锚点、B2B/个人/平台变现路径、Web/PWA/Steam/小游戏/原生 App 渠道判断与 90 天行动清单 |
 | [复评报告：当"游戏"要承担"科普"](analysis/TokShop_Review_2026-11-06.md) | 2026-11-06 | ✅ 当前 | 14 步流程覆盖对照、3 处会教错的地方、教学层建议 |
 | [UI 主题切换与外部设计平台评估](analysis/UI_Theme_And_Design_Tooling_2026-11-29.md) | 2026-11-29 | ✅ 当前 | 3 套内置主题建议、设计令牌改造范围、Tripo 类平台的适用边界与实施顺序 |
@@ -75,6 +76,7 @@
 | [Round 36：最佳纪录 + 重玩词条](playtest/PLAYTEST_ROUND36_BEST_RECORD_REPLAY_2026-12-30.md) | 2026-12-30 | 新增 RunHistory 跨局最佳（按身份×难度×地区、runId 幂等）、结算页 RunComparisonCard、开局设置本机最佳；449 测试 + 18 项模拟 |
 | [Round 37：课堂讲评提纲](playtest/PLAYTEST_ROUND37_TEACHING_BRIEF_2026-12-30.md) | 2026-12-30 | 教师页新增讲评提纲（高频问题 top3 + 根因 + 课堂提问/练习 + 下一步），支持复制与 .md 下载；兼容旧 id；修复 runId 标定偏移；457 测试 + 18 项模拟 |
 | [Round 38：终局回顾完整故事线](playtest/PLAYTEST_ROUND38_STORY_RECAP_2026-12-30.md) | 2026-12-30 | 新增 StoryRecap 纯函数与结算页折叠故事线（按幕分组展示全部剧情选择、过滤结算流程节点）；463 测试 + 18 项模拟 |
+| [Round 39：故事驱动序章 + 阿哲 6 步引导](playtest/PLAYTEST_ROUND39_STORY_PROLOGUE_TUTORIAL_2027-01-01.md) | 2027-01-01 | 新增序章视觉小说与角色立绘、动作驱动的 6 步新手引导（算账→接单→发货→回款→补货→上架）、主线剧情节点改用视觉小说舞台；471 测试 + 18 项模拟 |
 
 > ⚠️ 全部试玩为 **AI 自评**，无真人样本；不同轮次配置不同，数字不可横比。
 

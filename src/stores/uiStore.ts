@@ -18,6 +18,10 @@ interface UIState {
   sandboxDisclaimerSeen: boolean;
   /** 首启是否已经自动打开过流程地图（只自动打开一次，之后从看板/导航进） */
   flowIntroSeen: boolean;
+  /** 已看过序章的 runId（每个新开局各看一次视觉小说序章） */
+  prologueRunId: string | null;
+  /** 已确认「第一章完成」庆祝卡的 runId（确认后看板恢复主线卡） */
+  tutorialDoneAckRunId: string | null;
 
   // Actions
   toggleNotifications: () => void;
@@ -28,6 +32,8 @@ interface UIState {
   setOnboardingSeen: () => void;
   setSandboxDisclaimerSeen: () => void;
   setFlowIntroSeen: () => void;
+  setPrologueRunId: (runId: string) => void;
+  setTutorialDoneAckRunId: (runId: string) => void;
 }
 
 export interface Toast {
@@ -45,6 +51,9 @@ export const useUIStore = create<UIState>((set) => ({
   sandboxDisclaimerSeen:
     typeof localStorage !== 'undefined' && localStorage.getItem('tokshop.sandboxDisclaimerSeen') === '1',
   flowIntroSeen: typeof localStorage !== 'undefined' && localStorage.getItem('tokshop.flowIntroSeen') === '1',
+  prologueRunId: typeof localStorage !== 'undefined' ? localStorage.getItem('tokshop.prologueRunId.v1') : null,
+  tutorialDoneAckRunId:
+    typeof localStorage !== 'undefined' ? localStorage.getItem('tokshop.tutorialDoneAckRunId.v1') : null,
 
   toggleNotifications: () => set(s => ({ showNotifications: !s.showNotifications })),
   toggleSettings: () => set(s => ({ showSettings: !s.showSettings })),
@@ -80,5 +89,15 @@ export const useUIStore = create<UIState>((set) => ({
   setFlowIntroSeen: () => {
     try { localStorage.setItem('tokshop.flowIntroSeen', '1'); } catch { /* ignore */ }
     set({ flowIntroSeen: true });
+  },
+
+  setPrologueRunId: (runId: string) => {
+    try { localStorage.setItem('tokshop.prologueRunId.v1', runId); } catch { /* ignore */ }
+    set({ prologueRunId: runId });
+  },
+
+  setTutorialDoneAckRunId: (runId: string) => {
+    try { localStorage.setItem('tokshop.tutorialDoneAckRunId.v1', runId); } catch { /* ignore */ }
+    set({ tutorialDoneAckRunId: runId });
   },
 }));

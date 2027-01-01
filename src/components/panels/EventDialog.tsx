@@ -3,6 +3,7 @@ import { Modal } from '../ui/Modal';
 import { useGameStore } from '../../stores/gameStore';
 import { ALL_STORY_NODES, getVariantText } from '../../game/data/storyNodes';
 import { isRequiredStoryNode } from '../../game/engine/StoryDirector';
+import { StoryEventView } from '../story/StoryEventView';
 import type { RelationId } from '../../game/types';
 
 export const EventDialog: React.FC = () => {
@@ -37,11 +38,26 @@ export const EventDialog: React.FC = () => {
     dismissEvent();
   };
 
+  // 主线剧情节点走视觉小说式舞台；随机事件保留轻量弹窗，避免打断日常经营节奏。
+  if (storyNode) {
+    return (
+      <StoryEventView
+        event={activeEvent}
+        node={storyNode}
+        variantText={variantText}
+        required={required}
+        currentHealth={currentHealth}
+        onChoice={handleChoice}
+        onDismiss={handleDismiss}
+      />
+    );
+  }
+
   const typeEmoji = activeEvent.type === 'risk' ? '🔴' : activeEvent.type === 'opportunity' ? '🟢' : '🔵';
   const typeColor = activeEvent.type === 'risk' ? 'text-red-400' : activeEvent.type === 'opportunity' ? 'text-emerald-400' : 'text-blue-400';
 
   return (
-    <Modal isOpen={true} onClose={required ? () => {} : handleDismiss} title={storyNode ? `主线剧情 · 第 ${storyNode.act} 幕` : `${typeEmoji} 突发事件`} maxWidth="max-w-lg">
+    <Modal isOpen={true} onClose={required ? () => {} : handleDismiss} title={`${typeEmoji} 突发事件`} maxWidth="max-w-lg">
       <div className="space-y-4">
         {/* 事件标题 */}
         <div>

@@ -10,7 +10,10 @@ import { getIdentityRule } from '../../game/data/identityRules';
 import { KPI_GLOSSARY } from '../../game/data/glossary';
 import { KpiCard, OnboardStep } from './dashboard/widgets';
 import { MainQuestCard } from './dashboard/MainQuestCard';
+import { TutorialCard, TutorialDoneCard } from './dashboard/TutorialCard';
 import { DayReceiptCard } from './dashboard/DayReceiptCard';
+import { deriveTutorial } from '../../game/systems/Tutorial';
+import { useUIStore } from '../../stores/uiStore';
 import { GoalCard } from './dashboard/GoalCard';
 import { OpeningCard } from './dashboard/OpeningCard';
 import { RegionCard, DictionaryCard, BenchmarkCard } from './dashboard/InfoCards';
@@ -44,6 +47,11 @@ export const DashboardPanel: React.FC<Props> = ({ onClose }) => {
   const reviews = useGameStore((s) => s.reviews);
   const mainCategory = useGameStore((s) => s.mainCategory);
   const workflowFlags = useGameStore((s) => s.workflowFlags);
+  const cashLedger = useGameStore((s) => s.cashLedger);
+  const runId = useGameStore((s) => s.runId);
+  const setGameSpeed = useGameStore((s) => s.setGameSpeed);
+  const tutorialDoneAckRunId = useUIStore((s) => s.tutorialDoneAckRunId);
+  const setTutorialDoneAckRunId = useUIStore((s) => s.setTutorialDoneAckRunId);
   const storyFlags = useGameStore((s) => s.storyFlags);
   const storyLog = useGameStore((s) => s.storyLog);
   const identityId = useGameStore((s) => s.identityId);
@@ -102,13 +110,43 @@ export const DashboardPanel: React.FC<Props> = ({ onClose }) => {
 
   const [expanded, setExpanded] = useState(false);
 
+  const tutorial = useMemo(
+    () => deriveTutorial({ workflowFlags, orders, cashLedger }),
+    [workflowFlags, orders, cashLedger],
+  );
+  const runKey = runId ?? 'legacy';
+  const showTutorial = !tutorial.allDone && tutorial.current !== null;
+  const showTutorialDone = tutorial.allDone && tutorialDoneAckRunId !== runKey;
+  const handleTutorialAction = () => {
+    if (!tutorial.current) return;
+    if (tutorial.current.panel) {
+      setActivePanel(tutorial.current.panel);
+    } else {
+      onClose();
+      setGameSpeed('8x');
+    }
+  };
+
   return (
     <Panel title="每日看板" onClose={onClose}>
-      <MainQuestCard
-        quest={quest}
-        onContinue={() => setActivePanel(quest.panel ?? 'endReport')}
-        onOpenMap={() => setActivePanel('flow')}
-      />
+      {showTutorial ? (
+        <TutorialCard
+          progress={tutorial}
+          onAction={handleTutorialAction}
+          onOpenMap={() => setActivePanel('flow')}
+        />
+      ) : showTutorialDone ? (
+        <TutorialDoneCard
+          onAcknowledge={() => setTutorialDoneAckRunId(runKey)}
+          onOpenMap={() => setActivePanel('flow')}
+        />
+      ) : (
+        <MainQuestCard
+          quest={quest}
+          onContinue={() => setActivePanel(quest.panel ?? 'endReport')}
+          onOpenMap={() => setActivePanel('flow')}
+        />
+      )}
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
         <KpiCard label="当前资金" value={formatGold(player.gold)} color="amber" hint={KPI_GLOSSARY['当前资金']} />

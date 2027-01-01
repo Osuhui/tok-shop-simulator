@@ -16,6 +16,14 @@ describe('EventDialog 速度保持', () => {
     });
   });
 
+  it('主线剧情节点用视觉小说舞台呈现（立绘 + 旁白 + 选项仍可点）', () => {
+    render(<EventDialog />);
+    expect(screen.getByTestId('story-event-view')).toBeTruthy();
+    expect(screen.getByRole('img', { name: '小满立绘' })).toBeTruthy();
+    expect(screen.getByText(/主线剧情 · 第 1 幕/)).toBeTruthy();
+    expect(screen.getByText('旁白')).toBeTruthy();
+  });
+
   it('事件结算后保留玩家选择的速度，不被重置成 1x', () => {
     render(<EventDialog />);
 
